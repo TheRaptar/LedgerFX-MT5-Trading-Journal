@@ -17,6 +17,7 @@ import {
   generatePdfSummaryReport,
 } from '../lib/exportUtils.ts';
 import { api } from '../lib/api.ts';
+import { monthBounds, todayIso, yearBounds } from '../shared/dateUtils.ts';
 
 interface ReportsViewProps {
   accounts: MT5Account[];
@@ -41,8 +42,8 @@ export function ReportsView({
 }: ReportsViewProps) {
   const [preset, setPreset] = useState<'monthly' | 'year_end' | 'custom'>('monthly');
   const [reportTitle, setReportTitle] = useState('LedgerFX — Monthly MT5 Performance Summary');
-  const [dateFrom, setDateFrom] = useState('2026-10-01');
-  const [dateTo, setDateTo] = useState('2026-11-30');
+  const [dateFrom, setDateFrom] = useState(() => monthBounds(todayIso(settings.displayTimeZone)).from);
+  const [dateTo, setDateTo] = useState(() => monthBounds(todayIso(settings.displayTimeZone)).to);
   const [accountId, setAccountId] = useState('all');
   const [includeMetrics, setIncludeMetrics] = useState(true);
   const [includeFormulas, setIncludeFormulas] = useState(true);
@@ -55,12 +56,14 @@ export function ReportsView({
     setPreset(next);
     if (next === 'monthly') {
       setReportTitle('LedgerFX — Monthly MT5 Performance Summary');
-      setDateFrom('2026-11-01');
-      setDateTo('2026-11-30');
+      const b = monthBounds(todayIso(settings.displayTimeZone));
+      setDateFrom(b.from);
+      setDateTo(b.to);
     } else if (next === 'year_end') {
-      setReportTitle('LedgerFX — 2026 Annual Trading Audit');
-      setDateFrom('2026-01-01');
-      setDateTo('2026-12-31');
+      const b = yearBounds(todayIso(settings.displayTimeZone));
+      setReportTitle(`LedgerFX — ${b.from.slice(0, 4)} Annual Trading Audit`);
+      setDateFrom(b.from);
+      setDateTo(b.to);
     } else {
       setReportTitle('LedgerFX — Custom Trading Report');
     }

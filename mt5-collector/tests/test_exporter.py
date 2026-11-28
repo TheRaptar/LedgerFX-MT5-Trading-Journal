@@ -227,6 +227,51 @@ class MT5CollectorTests(unittest.TestCase):
             self.assertEqual(backend.history_calls, 0)
             self.assertIn("ABORTED", buf.getvalue())
 
+    def test_trading_session_allowed_only_with_explicit_policy(self) -> None:
+        """Prop-firm accounts without an investor password: allowed only by explicit opt-in, still read-only."""
+        bundle = create_synthetic_mt5_bundle()
+        backend = FakeMT5Backend(
+            deals=bundle.deals,
+            orders=bundle.orders,
+            positions=bundle.open_positions,
+            trade_allowed=True,
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = CollectorConfig(
+                mode="full",
+                output_dir=Path(tmp) / "exports",
+                state_dir=Path(tmp) / "state",
+                confirm_investor_session=True,
+                session_policy="allow_trading_session",
+            )
+            buf = io.StringIO()
+            rc = collect_mt5.run_collection(cfg, backend=backend, output_stream=buf)
+            self.assertEqual(rc, 0)
+            self.assertIn("allow_trading_session", buf.getvalue())
+            self.assertIn("trading-enabled credential", buf.getvalue())
+
+    def test_default_policy_refusal_explains_both_fixes(self) -> None:
+        bundle = create_synthetic_mt5_bundle()
+        backend = FakeMT5Backend(deals=bundle.deals, orders=bundle.orders, trade_allowed=True)
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = CollectorConfig(output_dir=Path(tmp) / "e", state_dir=Path(tmp) / "s", confirm_investor_session=True)
+            buf = io.StringIO()
+            self.assertEqual(collect_mt5.run_collection(cfg, backend=backend, output_stream=buf), 2)
+            self.assertIn("INVESTOR password", buf.getvalue())
+            self.assertIn("--session-policy", buf.getvalue())
+
+    def test_invalid_session_policy_is_rejected(self) -> None:
+        with self.assertRaises(ValueError):
+            CollectorConfig(session_policy="yolo").validate()
+
+    def test_mt5_error_codes_get_actionable_hints(self) -> None:
+        from collector.mt5_client import explain_mt5_error
+
+        self.assertIn("AUTHORISATION FAILED", explain_mt5_error((-6, "Authorization failed")))
+        self.assertIn("IPC timeout", explain_mt5_error((-10005, "IPC timeout")))
+        self.assertIn("error code 123", explain_mt5_error((123, "x")))
+        self.assertEqual(explain_mt5_error(None), "Unknown MT5 error.")
+
     def test_full_then_incremental_collection_preserves_partials_and_prevents_duplicates(self) -> None:
         bundle = create_synthetic_mt5_bundle()
         followup_deals, followup_orders = create_synthetic_incremental_followup()

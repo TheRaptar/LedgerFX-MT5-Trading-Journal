@@ -73,6 +73,40 @@ class MT5BackendProtocol(Protocol):
     def history_orders_get(self, date_from: datetime, date_to: datetime) -> Any: ...
 
 
+# MetaTrader5 package error codes -> what they usually mean and what to do about it.
+_MT5_ERROR_HINTS = {
+    -1: "Generic failure inside the terminal. Restart MetaTrader 5 and retry.",
+    -2: "Invalid arguments were passed to the terminal (check the terminal path).",
+    -3: "The terminal ran out of memory. Close other programs and retry.",
+    -4: "The terminal or account was not found. Check the terminal path and that MT5 is installed.",
+    -6: (
+        "AUTHORISATION FAILED: the broker rejected the login. Check the account number, the server name "
+        "(copy it exactly from your broker portal) and the password. Use the INVESTOR password if your "
+        "broker issues one; prop firms may not."
+    ),
+    -10000: "The terminal could not connect to the broker. Check internet access and the server name.",
+    -10001: "Sending data to the terminal failed. Restart MetaTrader 5 and retry.",
+    -10002: "Receiving data from the terminal failed. Restart MetaTrader 5 and retry.",
+    -10003: "The terminal failed to start. Make sure MT5 is installed, then open it once manually.",
+    -10004: "No IPC connection: the terminal is not running or is a different installation.",
+    -10005: (
+        "IPC timeout: the terminal did not answer in time. Usually it is still starting, is not logged "
+        "in (wrong login/password/server), or was started in a different mode than the Python bridge "
+        "(portable vs normal)."
+    ),
+}
+
+
+def explain_mt5_error(err: Any) -> str:
+    """Turn MT5's (code, text) last_error into an actionable sentence."""
+    try:
+        code = int(err[0])
+    except (TypeError, ValueError, IndexError, KeyError):
+        return "Unknown MT5 error."
+    hint = _MT5_ERROR_HINTS.get(code)
+    return f"{hint}" if hint else f"MT5 reported error code {code}."
+
+
 class ReadOnlyMT5Client:
     """Read-only facade over the official MetaTrader5 Python integration."""
 
@@ -114,7 +148,8 @@ class ReadOnlyMT5Client:
             err = mt5.last_error()
             raise MT5DisconnectedError(
                 f"Unable to attach to MetaTrader 5 desktop terminal (MT5 last_error={err}). "
-                "Ensure MetaTrader 5 is installed, running, and logged in with your Investor Password."
+                f"{explain_mt5_error(err)} "
+                "Ensure MetaTrader 5 is installed, running, and logged in (read-only Investor password where available)."
             )
         self._connected = True
 

@@ -138,3 +138,16 @@ Instead of exporting CSVs by hand, the collector can send the history directly t
 A balance-mismatch warning means the imported history does not add up to the broker-reported balance (usually history older than the fetched range: run `--mode full`).
 
 Server settings: `APP_URL` (public base URL used in the ingest URL), `SEED_DEMO_DATA=true` (opt-in demo data; off by default).
+
+
+## Brokers and prop firms without an Investor password
+
+By default the collector refuses any session that can trade. If your broker or prop firm issues no Investor password:
+
+- Windows: run `collect_mt5.py ... --session-policy allow_trading_session`.
+- GitHub Actions: add secret `MT5_PASSWORD` (instead of `MT5_INVESTOR_PASSWORD`) and set repository variable
+  `MT5_SESSION_POLICY` to `allow_trading_session` (or choose it when running the workflow by hand).
+
+The collector never places or modifies orders (a unit test fails if order-sending code is ever added), but the credential
+itself can trade, so keep it only in encrypted secrets, prefer demo/challenge accounts, and rotate it if exposed.
+Set repository variable `MT5_SYNC_ENABLED=true` to turn on the 3-hourly scheduled sync.
