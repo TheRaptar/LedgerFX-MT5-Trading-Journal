@@ -47,6 +47,9 @@ class AccountNamespace:
         return f"{self.server_slug}_{self.login_slug}"
 
 
+SESSION_POLICIES = ("investor_only", "allow_trading_session")
+
+
 @dataclass(frozen=True)
 class CollectorConfig:
     """Runtime options for a single local read-only MT5 collection run."""
@@ -65,8 +68,16 @@ class CollectorConfig:
     token_env: str = "LEDGERFX_INGEST_TOKEN"
     token_file: Optional[Path] = None
     no_csv: bool = False
+    # "investor_only" (default): refuse any session where trading is enabled.
+    # "allow_trading_session": for prop firms / brokers that give no Investor password. The collector
+    # still contains no order-sending code, but the credential in the terminal CAN trade: opt-in only.
+    session_policy: str = "investor_only"
 
     def validate(self) -> None:
+        if self.session_policy not in SESSION_POLICIES:
+            raise ValueError(
+                f"Unsupported session policy '{self.session_policy}'. Use one of: {', '.join(SESSION_POLICIES)}."
+            )
         if self.mode not in {"incremental", "full"}:
             raise ValueError(f"Unsupported collection mode '{self.mode}'. Use 'incremental' or 'full'.")
         if self.lookback_days < 0 or self.lookback_days > 365:

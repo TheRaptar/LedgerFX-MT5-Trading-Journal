@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
 import {
   LayoutDashboard,
   Landmark,
@@ -32,6 +32,7 @@ import {
 import { buildClosedTrades } from './shared/mt5Engine.ts';
 import { computePerformanceMetrics } from './shared/metricsEngine.ts';
 import { getIsoDayInZone } from './shared/timeUtils.ts';
+import { dataFreshness } from './shared/insights.ts';
 import {
   api,
   setAuthToken,
@@ -42,16 +43,19 @@ import { AuthGate } from './components/AuthGate.tsx';
 import { EMPTY_FILTERS } from './components/FilterBar.tsx';
 import { TradeDetailDrawer } from './components/TradeDetailDrawer.tsx';
 import { OnboardingModal } from './components/OnboardingModal.tsx';
-import { DashboardView } from './views/DashboardView.tsx';
-import { AccountsView } from './views/AccountsView.tsx';
-import { TradeHistoryView } from './views/TradeHistoryView.tsx';
-import { JournalView } from './views/JournalView.tsx';
-import { DailyJournalView } from './views/DailyJournalView.tsx';
-import { AnalyticsView } from './views/AnalyticsView.tsx';
-import { AIInsightsView } from './views/AIInsightsView.tsx';
-import { CalendarView } from './views/CalendarView.tsx';
-import { ReportsView } from './views/ReportsView.tsx';
-import { SettingsView } from './views/SettingsView.tsx';
+import { CommandPalette, type PaletteItem } from './components/CommandPalette.tsx';
+import { todayIso } from './shared/dateUtils.ts';
+
+const DashboardView = lazy(() => import('./views/DashboardView.tsx').then((m) => ({ default: m.DashboardView })));
+const AccountsView = lazy(() => import('./views/AccountsView.tsx').then((m) => ({ default: m.AccountsView })));
+const TradeHistoryView = lazy(() => import('./views/TradeHistoryView.tsx').then((m) => ({ default: m.TradeHistoryView })));
+const JournalView = lazy(() => import('./views/JournalView.tsx').then((m) => ({ default: m.JournalView })));
+const DailyJournalView = lazy(() => import('./views/DailyJournalView.tsx').then((m) => ({ default: m.DailyJournalView })));
+const AnalyticsView = lazy(() => import('./views/AnalyticsView.tsx').then((m) => ({ default: m.AnalyticsView })));
+const AIInsightsView = lazy(() => import('./views/AIInsightsView.tsx').then((m) => ({ default: m.AIInsightsView })));
+const CalendarView = lazy(() => import('./views/CalendarView.tsx').then((m) => ({ default: m.CalendarView })));
+const ReportsView = lazy(() => import('./views/ReportsView.tsx').then((m) => ({ default: m.ReportsView })));
+const SettingsView = lazy(() => import('./views/SettingsView.tsx').then((m) => ({ default: m.SettingsView })));
 
 type NavKey =
   | 'dashboard'
@@ -78,25 +82,63 @@ const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<{
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
 
+const isNavKey = (v: string): v is NavKey => NAV_ITEMS.some((n) => n.key === v);
+
+function readTabFromHash(): NavKey {
+  if (typeof window === 'undefined') return 'dashboard';
+  const h = window.location.hash.replace(/^#\/?/, '');
+  return isNavKey(h) ? h : 'dashboard';
+}
+
 export default function App() {
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [data, setData] = useState<BootstrapPayload | null>(null);
   const [loadingData, setLoadingData] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<NavKey>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavKey>(readTabFromHash);
   const [openLinkFormOnAccounts, setOpenLinkFormOnAccounts] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [selectedTradeKey, setSelectedTradeKey] = useState<string | null>(null);
-  const [selectedDailyDate, setSelectedDailyDate] = useState('2026-11-18');
+  const [selectedDailyDate, setSelectedDailyDate] = useState(() => todayIso(DEFAULT_SETTINGS.displayTimeZone));
   const [showOnboarding, setShowOnboarding] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
 
   const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
   const [banner, setBanner] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   const settings = data?.settings ?? DEFAULT_SETTINGS;
+
+  // Tabs live in the URL hash so reload, back/forward and bookmarks all land on the right page.
+  const navigateTo = useCallback((key: NavKey) => {
+    setActiveTab(key);
+    const next = `#/${key}`;
+    if (typeof window !== 'undefined' && window.location.hash !== next) window.location.hash = next;
+  }, []);
+
+  useEffect(() => {
+    const onHash = () => setActiveTab(readTabFromHash());
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
+  }, []);
+
+  useEffect(() => {
+    const label = NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Dashboard';
+    document.title = `${label} · LedgerFX`;
+  }, [activeTab]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setPaletteOpen((o) => !o);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
 
   // Apply theme & font-size accessibility classes cleanly to <html>
   useEffect(() => {
@@ -150,6 +192,16 @@ export default function App() {
       loadBootstrap();
     }
   }, [isUnlocked, data, loadBootstrap]);
+
+  // Collector pushes arrive on the server while the page is open: pick them up quietly every 2 minutes.
+  useEffect(() => {
+    if (!isUnlocked) return;
+    const id = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
+      api.bootstrap().then(setData).catch(() => undefined);
+    }, 120_000);
+    return () => window.clearInterval(id);
+  }, [isUnlocked, syncingAll, syncingAccountId]);
 
   // Reconstruct all closed trades from raw MT5 deals grouped by Position ID
   const { closedTrades: allClosedTrades } = useMemo(() => {
@@ -285,21 +337,34 @@ export default function App() {
       filters.accountId === 'all'
         ? data.accounts
         : data.accounts.filter((a) => a.id === filters.accountId);
+    // Collector and CSV accounts are fed by push/import, so for them "sync" means "fetch what arrived".
+    const pullable = targets.filter(
+      (a) => a.connectionType !== 'collector' && a.connectionType !== 'csv_import',
+    );
     try {
-      let lastMessage = 'All linked MT5 accounts synchronised.';
-      let latestPayload = data;
-      for (const acc of targets) {
+      let latest: BootstrapPayload | null = null;
+      for (const acc of pullable) {
         const res = await api.syncAccount(acc.id, { mode: 'incremental' });
-        latestPayload = res.payload;
-        lastMessage = `${acc.friendlyName}: ${res.message}`;
+        latest = res.payload;
       }
-      setData(latestPayload);
+      latest = latest ?? (await api.bootstrap());
+      if (pullable.length > 0 && pullable.length < targets.length) latest = await api.bootstrap();
+      setData(latest);
+      const pushed = latest.accounts.filter((a) => targets.some((t) => t.id === a.id));
+      const newest = pushed
+        .map((a) => a.lastSyncUtc)
+        .filter((v): v is string => Boolean(v))
+        .sort()
+        .pop();
+      const fresh = dataFreshness(newest ?? null);
       setBanner({
         type: 'info',
         text:
-          targets.length > 1
-            ? `Synchronised ${targets.length} MT5 accounts cleanly (idempotent check passed).`
-            : lastMessage,
+          pullable.length === 0
+            ? newest
+              ? `Up to date. Latest data from your MT5 collector arrived ${fresh.label}.`
+              : 'No data received from the collector yet. Run the collector (or the GitHub MT5 Auto Sync) to push trades.'
+            : `Synchronised ${pullable.length} account${pullable.length === 1 ? '' : 's'} (duplicate-safe).`,
       });
     } catch (err) {
       setBanner({
@@ -425,6 +490,26 @@ export default function App() {
     );
   }
 
+  const paletteItems: PaletteItem[] = [
+    ...NAV_ITEMS.map((n) => ({
+      id: `nav-${n.key}`,
+      label: n.label,
+      hint: 'Go to page',
+      icon: n.icon,
+      run: () => navigateTo(n.key),
+    })),
+    { id: 'act-refresh', label: 'Refresh data', hint: 'Action', icon: RefreshCw, run: () => void handleSyncAllActive() },
+    {
+      id: 'act-theme',
+      label: settings.theme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme',
+      hint: 'Action',
+      icon: settings.theme === 'dark' ? Sun : Moon,
+      run: () => void handleSaveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' }),
+    },
+    { id: 'act-guide', label: 'MT5 connection guide', hint: 'Action', icon: HelpCircle, run: () => setShowOnboarding(true) },
+    { id: 'act-lock', label: 'Lock vault', hint: 'Action', icon: LogOut, run: () => void handleLockSession() },
+  ];
+
   const activeNavLabel = NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Dashboard';
 
   return (
@@ -448,7 +533,7 @@ export default function App() {
               <button
                 key={item.key}
                 type="button"
-                onClick={() => setActiveTab(item.key)}
+                onClick={() => navigateTo(item.key)}
                 aria-current={active ? 'page' : undefined}
                 className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
                   active
@@ -528,7 +613,7 @@ export default function App() {
                     key={item.key}
                     type="button"
                     onClick={() => {
-                      setActiveTab(item.key);
+                      navigateTo(item.key);
                       setMobileNavOpen(false);
                     }}
                     className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-medium rounded-md whitespace-nowrap ${
@@ -602,6 +687,16 @@ export default function App() {
 
             <button
               type="button"
+              onClick={() => setPaletteOpen(true)}
+              aria-label="Open quick navigation (Ctrl or Command + K)"
+              className="hidden md:inline-flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+            >
+              <span>Search</span>
+              <kbd className="text-[10px] px-1 rounded border border-slate-200 dark:border-slate-600">Ctrl K</kbd>
+            </button>
+
+            <button
+              type="button"
               disabled={syncingAll || !data || data.accounts.length === 0}
               onClick={handleSyncAllActive}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
@@ -610,7 +705,7 @@ export default function App() {
                 className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`}
                 aria-hidden="true"
               />
-              <span>{syncingAll ? 'Syncing...' : 'Sync Data'}</span>
+              <span>{syncingAll ? 'Refreshing...' : 'Refresh'}</span>
             </button>
           </div>
         </header>
@@ -650,7 +745,14 @@ export default function App() {
               <div className="h-72 bg-slate-200 dark:bg-slate-800 rounded-lg" />
             </div>
           ) : data ? (
-            <>
+            <Suspense
+              fallback={
+                <div className="space-y-4 animate-pulse" aria-busy="true">
+                  <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded" />
+                  <div className="h-72 bg-slate-200 dark:bg-slate-800 rounded-lg" />
+                </div>
+              }
+            >
               {activeTab === 'dashboard' && (
                 <DashboardView
                   accounts={filteredAccounts}
@@ -662,9 +764,9 @@ export default function App() {
                   onNavigate={(tab) => {
                     if (tab === 'accounts:link') {
                       setOpenLinkFormOnAccounts(true);
-                      setActiveTab('accounts');
+                      navigateTo('accounts');
                     } else {
-                      setActiveTab(tab as NavKey);
+                      navigateTo(tab as NavKey);
                     }
                   }}
                 />
@@ -752,7 +854,7 @@ export default function App() {
                   settings={settings}
                   onOpenDayJournal={(date) => {
                     setSelectedDailyDate(date);
-                    setActiveTab('daily');
+                    navigateTo('daily');
                   }}
                   onAddEvent={handleAddCalendarEvent}
                   onDeleteEvent={handleDeleteCalendarEvent}
@@ -780,7 +882,7 @@ export default function App() {
                   onRefreshBootstrap={handleRefreshBootstrap}
                 />
               )}
-            </>
+            </Suspense>
           ) : null}
         </main>
       </div>
@@ -795,6 +897,8 @@ export default function App() {
 
       {/* On-Demand MT5 Onboarding Guide */}
       <OnboardingModal open={showOnboarding} onClose={() => setShowOnboarding(false)} />
+
+      <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} items={paletteItems} />
     </div>
   );
 }

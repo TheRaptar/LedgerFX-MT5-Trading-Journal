@@ -7,6 +7,7 @@ import type {
   UserSettings,
 } from '../shared/types.ts';
 import { formatCurrency, getIsoDayInZone } from '../shared/timeUtils.ts';
+import { todayIso, weekBounds, weekLabel } from '../shared/dateUtils.ts';
 
 interface DailyJournalViewProps {
   selectedDate: string;
@@ -57,9 +58,9 @@ export function DailyJournalView({
   // Periodic review form state
   const [showNewReview, setShowNewReview] = useState(false);
   const [revType, setRevType] = useState<'weekly' | 'monthly'>('weekly');
-  const [revLabel, setRevLabel] = useState('Week 47 (16–22 Nov 2026)');
-  const [revStart, setRevStart] = useState('2026-11-16');
-  const [revEnd, setRevEnd] = useState('2026-11-22');
+  const [revLabel, setRevLabel] = useState(() => weekLabel(weekBounds(todayIso(settings.displayTimeZone)).from, weekBounds(todayIso(settings.displayTimeZone)).to));
+  const [revStart, setRevStart] = useState(() => weekBounds(todayIso(settings.displayTimeZone)).from);
+  const [revEnd, setRevEnd] = useState(() => weekBounds(todayIso(settings.displayTimeZone)).to);
   const [revLessons, setRevLessons] = useState('');
   const [revGoals, setRevGoals] = useState('');
   const [revTriggers, setRevTriggers] = useState('');

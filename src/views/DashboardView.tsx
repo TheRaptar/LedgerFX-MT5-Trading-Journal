@@ -1,31 +1,22 @@
 import React from 'react';
-import {
-  Area,
-  AreaChart,
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Cell,
-  ReferenceLine,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
-import { ArrowUpRight, AlertTriangle } from 'lucide-react';
+import { ArrowUpRight, AlertTriangle, CalendarClock } from 'lucide-react';
 import type {
   ClosedTrade,
   MT5Account,
   MT5OpenPosition,
   UserSettings,
 } from '../shared/types.ts';
-import type { ComputedMetrics, EquityPoint } from '../shared/metricsEngine.ts';
+import type { ComputedMetrics } from '../shared/metricsEngine.ts';
 import {
   formatCurrency,
   formatDuration,
   formatTimestampWithServer,
 } from '../shared/timeUtils.ts';
 import { MetricTooltip } from '../components/MetricTooltip.tsx';
+import { DashboardCharts } from '../components/dashboard/DashboardCharts.tsx';
+import { FreshnessChip } from '../components/dashboard/primitives.tsx';
+import { dataFreshness, periodSnapshot } from '../shared/insights.ts';
+import { monthBounds, todayIso, weekBounds } from '../shared/dateUtils.ts';
 
 interface DashboardViewProps {
   accounts: MT5Account[];
@@ -46,9 +37,22 @@ export function DashboardView({
   onSelectTrade,
   onNavigate,
 }: DashboardViewProps) {
-  const isDark = settings.theme === 'dark';
-  const gridStroke = isDark ? '#1e293b' : '#e2e8f0';
-  const axisTick = isDark ? '#94a3b8' : '#64748b';
+  const tz = settings.displayTimeZone;
+  const today = todayIso(tz);
+  const week = weekBounds(today);
+  const month = monthBounds(today);
+  const snapToday = periodSnapshot(closedTrades, tz, today, today);
+  const snapWeek = periodSnapshot(closedTrades, tz, week.from, week.to);
+  const snapMonth = periodSnapshot(closedTrades, tz, month.from, month.to);
+  const snapshots = [
+    { label: 'Today', snap: snapToday },
+    { label: 'This week', snap: snapWeek },
+    { label: 'This month', snap: snapMonth },
+  ];
+  const lastTradeIso = closedTrades.reduce<string | null>(
+    (latest, t) => (latest === null || t.closeTimeUtc > latest ? t.closeTimeUtc : latest),
+    null,
+  );
 
   const totalBalance = accounts.reduce((s, a) => s + a.balance, 0);
   const totalEquity = accounts.reduce((s, a) => s + a.equity, 0);
@@ -113,62 +117,11 @@ export function DashboardView({
     },
   ];
 
-  // Custom dot renderer for deposits (green) and withdrawals (red) on equity curve
-  const renderEquityDot = (props: {
-    cx?: number;
-    cy?: number;
-    payload?: EquityPoint;
-    index?: number;
-  }) => {
-    const { cx, cy, payload, index } = props;
-    if (cx === undefined || cy === undefined || !payload) return <g key={index} />;
-    if (payload.eventType === 'deposit') {
-      return (
-        <circle
-          key={`dep-${index}`}
-          cx={cx}
-          cy={cy}
-          r={5}
-          fill="#16a34a"
-          stroke={isDark ? '#0f172a' : '#ffffff'}
-          strokeWidth={1.5}
-        />
-      );
-    }
-    if (payload.eventType === 'withdrawal') {
-      return (
-        <circle
-          key={`wd-${index}`}
-          cx={cx}
-          cy={cy}
-          r={5}
-          fill="#dc2626"
-          stroke={isDark ? '#0f172a' : '#ffffff'}
-          strokeWidth={1.5}
-        />
-      );
-    }
-    if (payload.eventType === 'open_mark') {
-      return (
-        <circle
-          key={`open-${index}`}
-          cx={cx}
-          cy={cy}
-          r={4.5}
-          fill="#d97706"
-          stroke={isDark ? '#0f172a' : '#ffffff'}
-          strokeWidth={1.5}
-        />
-      );
-    }
-    return <g key={`empty-${index}`} />;
-  };
-
   return (
     <div className="space-y-6">
-      {/* Account Portfolio Summary Strip */}
+      {/* Header: scope, balances, data freshness */}
       <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div>
+        <div className="min-w-0">
           <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 text-balance">
             Performance Overview
           </h1>
@@ -193,12 +146,50 @@ export function DashboardView({
             </span>
           </p>
         </div>
-        <div className="flex items-center gap-3 text-xs text-slate-500 dark:text-slate-400">
-          <span>Display Zone: {settings.displayTimeZone}</span>
-          <span aria-hidden="true">·</span>
-          <span>Post-Cost Net Metrics</span>
+        <div className="flex flex-wrap items-center gap-2" aria-label="Data freshness per account">
+          {accounts.map((a) => {
+            const f = dataFreshness(a.lastSyncUtc);
+            return <FreshnessChip key={a.id} name={a.friendlyName} level={f.level} label={f.label} />;
+          })}
         </div>
       </div>
+
+      {/* Period snapshots */}
+      <section aria-label="Today, this week and this month" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {snapshots.map(({ label, snap }) => (
+          <div
+            key={label}
+            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
+          >
+            <div className="min-w-0">
+              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                {label}
+              </p>
+              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                {snap.trades} trade{snap.trades === 1 ? '' : 's'}
+                {snap.trades > 0 ? ` · ${snap.winRatePct}% win` : ''}
+              </p>
+            </div>
+            <p
+              className={`font-mono tabular-nums text-lg font-semibold ${
+                snap.net > 0
+                  ? 'text-emerald-700 dark:text-emerald-400'
+                  : snap.net < 0
+                    ? 'text-red-700 dark:text-red-400'
+                    : 'text-slate-500 dark:text-slate-400'
+              }`}
+            >
+              {snap.trades === 0 ? '—' : formatCurrency(snap.net, settings, { signed: true })}
+            </p>
+          </div>
+        ))}
+      </section>
+      {lastTradeIso && (
+        <p className="-mt-3 text-[11px] text-slate-500 dark:text-slate-400">
+          Latest closed trade: {lastTradeIso.slice(0, 10)} · times shown in {tz}
+        </p>
+      )}
 
       {/* Sync / Historical Limit Notices */}
       {activeSyncNotices.length > 0 && (
@@ -245,9 +236,9 @@ export function DashboardView({
         </div>
       </section>
 
-      {/* Main Charts Row */}
+      {/* Charts */}
       {closedTrades.length === 0 ? (
-        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-10 text-center">
+        <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-10 text-center">
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
             No closed trades found for the current selection
           </h2>
@@ -264,143 +255,12 @@ export function DashboardView({
           </button>
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-3 gap-6">
-          {/* Equity Curve (2 cols) */}
-          <section
-            aria-label="Account Equity Curve"
-            className="xl:col-span-2 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Account Equity Curve
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Realised P/L, capital operations, and current open mark · Green = Deposit · Red = Withdrawal · Amber = Live Mark
-                </p>
-              </div>
-              <span className="text-xs font-mono tabular-nums text-slate-600 dark:text-slate-300">
-                Max DD: {metrics.maxDrawdown.formatted}
-              </span>
-            </div>
-
-            <div className="h-72 w-full" role="img" aria-label={`Account equity curve across ${metrics.equityCurve.length} events ending at ${formatCurrency(metrics.equityCurve[metrics.equityCurve.length - 1]?.equity ?? 0, settings)}`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={metrics.equityCurve} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
-                  <defs>
-                    <linearGradient id="equityFill" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#2563eb" stopOpacity={0.2} />
-                      <stop offset="95%" stopColor="#2563eb" stopOpacity={0.01} />
-                    </linearGradient>
-                  </defs>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                  <XAxis
-                    dataKey="dateLabel"
-                    tick={{ fontSize: 11, fill: axisTick }}
-                    tickLine={false}
-                    axisLine={{ stroke: gridStroke }}
-                    minTickGap={28}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: axisTick }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => formatCurrency(Number(v), settings)}
-                    width={82}
-                  />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                      borderColor: isDark ? '#334155' : '#e2e8f0',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: isDark ? '#f1f5f9' : '#0f172a',
-                    }}
-                    formatter={(value: unknown) => [formatCurrency(Number(value), settings), 'Equity']}
-                    labelFormatter={(_label, items) => {
-                      const pt = items?.[0]?.payload as EquityPoint | undefined;
-                      return pt ? `${pt.dateLabel} — ${pt.eventLabel}` : '';
-                    }}
-                  />
-                  <Area
-                    type="monotone"
-                    dataKey="equity"
-                    stroke="#2563eb"
-                    strokeWidth={2}
-                    fill="url(#equityFill)"
-                    dot={renderEquityDot}
-                    activeDot={{ r: 5 }}
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-
-          {/* Monthly Net P/L Chart (1 col) */}
-          <section
-            aria-label="Monthly Net Performance"
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5"
-          >
-            <div className="flex items-center justify-between mb-4">
-              <div>
-                <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-                  Monthly Net P/L
-                </h2>
-                <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
-                  Realised post-cost profit by calendar month
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => onNavigate('analytics')}
-                className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 dark:text-blue-400 hover:underline whitespace-nowrap"
-              >
-                Analytics
-                <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
-              </button>
-            </div>
-
-            <div className="h-72 w-full" role="img" aria-label={`Monthly net profit bar chart covering ${metrics.monthlyPerformance.length} months`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={metrics.monthlyPerformance} margin={{ top: 10, right: 8, left: 0, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke={gridStroke} vertical={false} />
-                  <XAxis
-                    dataKey="monthLabel"
-                    tick={{ fontSize: 11, fill: axisTick }}
-                    tickLine={false}
-                    axisLine={{ stroke: gridStroke }}
-                  />
-                  <YAxis
-                    tick={{ fontSize: 11, fill: axisTick }}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => formatCurrency(Number(v), settings)}
-                    width={72}
-                  />
-                  <ReferenceLine y={0} stroke={gridStroke} />
-                  <Tooltip
-                    contentStyle={{
-                      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-                      borderColor: isDark ? '#334155' : '#e2e8f0',
-                      borderRadius: '8px',
-                      fontSize: '12px',
-                      color: isDark ? '#f1f5f9' : '#0f172a',
-                    }}
-                    formatter={(value: unknown) => [
-                      formatCurrency(Number(value), settings, { signed: true }),
-                      'Net P/L',
-                    ]}
-                  />
-                  <Bar dataKey="netProfit" radius={[4, 4, 0, 0]}>
-                    {metrics.monthlyPerformance.map((row) => (
-                      <Cell key={row.monthKey} fill={row.netProfit >= 0 ? '#16a34a' : '#dc2626'} />
-                    ))}
-                  </Bar>
-                </BarChart>
-              </ResponsiveContainer>
-            </div>
-          </section>
-        </div>
+        <DashboardCharts
+          metrics={metrics}
+          closedTrades={closedTrades}
+          settings={settings}
+          onNavigate={onNavigate}
+        />
       )}
 
       {/* Open Positions + Recent Closed Trades */}

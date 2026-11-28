@@ -1,12 +1,17 @@
 # Free automatic MT5 -> LedgerFX sync on a GitHub-hosted Windows runner.
-# Required repository secrets (Settings > Secrets and variables > Actions):
-#   MT5_LOGIN, MT5_INVESTOR_PASSWORD, MT5_SERVER, LEDGERFX_INGEST_URL, LEDGERFX_INGEST_TOKEN
-# The collector aborts if the session allows trading, so a master password can never be used here.
+# Repository secrets (Settings > Secrets and variables > Actions > Secrets):
+#   MT5_LOGIN, MT5_SERVER, LEDGERFX_INGEST_URL, LEDGERFX_INGEST_TOKEN
+#   MT5_INVESTOR_PASSWORD  (read-only Investor password: preferred)
+#   MT5_PASSWORD           (optional: only for brokers/prop firms that issue NO investor password)
+# Repository variables (same page, Variables tab):
+#   MT5_SYNC_ENABLED=true        turns on the scheduled sync (manual runs always work)
+#   MT5_SESSION_POLICY           investor_only (default) | allow_trading_session
+# By default the collector refuses any session that can trade.
 name: MT5 Auto Sync
 
 on:
-  # Scheduled runs disabled: the broker session cannot be established from GitHub's runners
-  # (IPC timeout, verified 2026-11-28). Use the Windows scheduled task instead (mt5-collector/install_auto_sync.ps1).
+  schedule:
+    - cron: "17 */3 * * *"   # every 3 hours; only runs when MT5_SYNC_ENABLED=true
   workflow_dispatch:
     inputs:
       mode:
@@ -18,6 +23,11 @@ on:
         description: "Test only: read the account and print a report, send nothing to LedgerFX"
         default: false
         type: boolean
+      session_policy:
+        description: "investor_only = refuse sessions that can trade; allow_trading_session = prop firms without an investor password"
+        default: "investor_only"
+        type: choice
+        options: [investor_only, allow_trading_session]
 
 concurrency:
   group: mt5-sync
@@ -28,6 +38,7 @@ permissions:
 
 jobs:
   sync:
+    if: github.event_name == 'workflow_dispatch' || vars.MT5_SYNC_ENABLED == 'true'
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -61,18 +72,18 @@ jobs:
         shell: pwsh
         env:
           MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
-          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_INVESTOR_PASSWORD }}
+          MT5_PASSWORD: ${{ secrets.MT5_INVESTOR_PASSWORD || secrets.MT5_PASSWORD }}
           MT5_SERVER: ${{ secrets.MT5_SERVER }}
         run: |
-          foreach ($n in "MT5_LOGIN","MT5_INVESTOR_PASSWORD","MT5_SERVER") {
-            if (-not (Get-Item "env:$n" -ErrorAction SilentlyContinue).Value) { throw "Missing repository secret for $n." }
+          foreach ($n in "MT5_LOGIN","MT5_PASSWORD","MT5_SERVER") {
+            if (-not (Get-Item "env:$n" -ErrorAction SilentlyContinue).Value) { throw "Missing repository secret for $n (use MT5_INVESTOR_PASSWORD, or MT5_PASSWORD if your broker has no investor password)." }
           }
           $dir = Split-Path $env:MT5_TERMINAL
           $ini = Join-Path $env:RUNNER_TEMP "mt5-startup.ini"
           @(
             "[Common]",
             "Login=$env:MT5_LOGIN",
-            "Password=$env:MT5_INVESTOR_PASSWORD",
+            "Password=$env:MT5_PASSWORD",
             "Server=$env:MT5_SERVER",
             "KeepPrivate=1",
             "NewsEnable=0"
@@ -117,7 +128,7 @@ jobs:
         shell: pwsh
         env:
           MT5_LOGIN: ${{ secrets.MT5_LOGIN }}
-          MT5_INVESTOR_PASSWORD: ${{ secrets.MT5_INVESTOR_PASSWORD }}
+          MT5_PASSWORD: ${{ secrets.MT5_INVESTOR_PASSWORD || secrets.MT5_PASSWORD }}
           MT5_SERVER: ${{ secrets.MT5_SERVER }}
         run: python .github/scripts/mt5_login_probe.py
 
@@ -128,6 +139,7 @@ jobs:
           LEDGERFX_INGEST_URL: ${{ secrets.LEDGERFX_INGEST_URL }}
           SYNC_MODE: ${{ github.event.inputs.mode || 'incremental' }}
           DRY_RUN: ${{ github.event.inputs.dry_run }}
+          LEDGERFX_SESSION_POLICY: ${{ github.event.inputs.session_policy || vars.MT5_SESSION_POLICY || 'investor_only' }}
         working-directory: mt5-collector
         run: |
           $args = @("collect_mt5.py", "--mode", $env:SYNC_MODE, "--lookback-days", "30",
@@ -142,6 +154,13 @@ jobs:
             Write-Host "Attempt $i failed. Retrying in 20s..."
             Start-Sleep -Seconds 20
           }
+          $meaning = switch ($code) {
+            0 { "Synced successfully." }
+            2 { "Refused: the session can trade. Use the Investor password, or set the policy to allow_trading_session (prop firms)." }
+            default { "Failed. See the 'Log the terminal in' verdict above and the error in this step." }
+          }
+          "### MT5 sync result`n`nExit code **$code**: $meaning (mode: $($env:SYNC_MODE), dry run: $($env:DRY_RUN), policy: $($env:LEDGERFX_SESSION_POLICY))" |
+            Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
           exit $code
 
       - name: Capture desktop for diagnosis (failure only)

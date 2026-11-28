@@ -7,6 +7,7 @@ import type {
   UserSettings,
 } from '../shared/types.ts';
 import { formatCurrency, getIsoDayInZone } from '../shared/timeUtils.ts';
+import { todayIso } from '../shared/dateUtils.ts';
 
 interface CalendarViewProps {
   closedTrades: ClosedTrade[];
@@ -29,9 +30,12 @@ export function CalendarView({
   onAddEvent,
   onDeleteEvent,
 }: CalendarViewProps) {
-  const [cursor, setCursor] = useState(() => new Date(Date.UTC(2026, 10, 1))); // Nov 2026
+  const [cursor, setCursor] = useState(() => {
+    const [y, m] = todayIso(settings.displayTimeZone).split('-').map(Number);
+    return new Date(Date.UTC(y, m - 1, 1)); // current month
+  });
   const [showAddEvent, setShowAddEvent] = useState(false);
-  const [evDate, setEvDate] = useState('2026-11-21');
+  const [evDate, setEvDate] = useState(() => todayIso(settings.displayTimeZone));
   const [evTitle, setEvTitle] = useState('');
   const [evCategory, setEvCategory] = useState<CalendarEventMarker['category']>('News Announcement');
   const [evImpact, setEvImpact] = useState<CalendarEventMarker['impact']>('High');

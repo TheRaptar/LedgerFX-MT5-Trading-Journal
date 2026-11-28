@@ -20,6 +20,7 @@ Safeguards:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -31,6 +32,7 @@ from collector.config import (
     DEFAULT_CHUNK_DAYS,
     DEFAULT_FULL_HISTORY_START_YEAR,
     DEFAULT_LOOKBACK_DAYS,
+    SESSION_POLICIES,
 )
 from collector.exporter import export_collection_bundle
 from collector.mt5_client import (
@@ -118,11 +120,30 @@ def format_session_verification_notice(snapshot: AccountSnapshot) -> str:
     return "\n".join(lines)
 
 
+TRADING_SESSION_ABORT_HELP = (
+    "ABORTED: this MT5 session can place trades (account.trade_allowed is True), so it is not a read-only\n"
+    "Investor-password session. Nothing was read or sent.\n"
+    "  Fix 1 (best): log in with the account's INVESTOR password (read-only). Most brokers show it in the\n"
+    "                client portal; many let you reset it there.\n"
+    "  Fix 2 (prop firms / brokers with NO investor password): re-run with --session-policy\n"
+    "                allow_trading_session. The collector never sends orders (enforced by tests), but the\n"
+    "                password you stored could trade if it leaked, so use a demo/challenge account where possible."
+)
+
+TRADING_SESSION_WARNING = (
+    "WARNING: running with --session-policy allow_trading_session. This session can place trades.\n"
+    "         This collector only READS history and contains no order-sending code, but protect the\n"
+    "         credential: keep it only in encrypted secrets, rotate it if exposed, and prefer an\n"
+    "         Investor password whenever your broker offers one."
+)
+
+
 def verify_operator_confirmation(
     snapshot: AccountSnapshot,
     confirm_flag: bool,
     input_fn: Callable[[str], str] = input,
     output_stream=None,
+    allow_trading_session: bool = False,
 ) -> tuple[bool, str]:
     """
     Require explicit manual confirmation before reading real account history.
@@ -132,12 +153,11 @@ def verify_operator_confirmation(
     print(format_session_verification_notice(snapshot), file=out)
 
     if confirm_flag:
+        if snapshot.trade_allowed and allow_trading_session:
+            print(TRADING_SESSION_WARNING, file=out)
+            return True, "cli_flag_trading_session_allowed"
         if snapshot.trade_allowed:
-            print(
-                "ABORTED: --confirm-investor-session cannot be used while account.trade_allowed is True.\n"
-                "Log into MT5 with your read-only Investor Password first, or run interactively.",
-                file=out,
-            )
+            print(TRADING_SESSION_ABORT_HELP, file=out)
             return False, "rejected_trade_allowed_true"
         print(
             "Unattended confirmation flag (--confirm-investor-session) supplied and "
@@ -224,6 +244,7 @@ def run_collection(
                 confirm_flag=config.confirm_investor_session,
                 input_fn=input_fn,
                 output_stream=out,
+                allow_trading_session=config.session_policy == "allow_trading_session",
             )
             if not confirmed:
                 return 2
@@ -247,12 +268,8 @@ def run_collection(
             push_warnings: list[str] = []
             if push_url:
                 # Push mode: a trading-enabled session is never acceptable, regardless of confirmation.
-                if snapshot.trade_allowed:
-                    print(
-                        "ABORTED: account.trade_allowed is True, so this is not a read-only Investor-password "
-                        "session. Nothing was pushed to LedgerFX.",
-                        file=out,
-                    )
+                if snapshot.trade_allowed and config.session_policy != "allow_trading_session":
+                    print(TRADING_SESSION_ABORT_HELP, file=out)
                     return 2
                 # Recover original SL/TP for positions opened before the fetch window.
                 missing = positions_missing_entry(raw_deals)
@@ -315,6 +332,11 @@ def run_collection(
             print(f"  Account           : #{snapshot.login} ({snapshot.company})", file=out)
             print(f"  Broker Server     : {snapshot.server}", file=out)
             print(f"  Collection Mode   : {config.mode}", file=out)
+            print(
+                "  Session Type      : "
+                + ("trading-enabled credential (read-only use, explicitly allowed)" if snapshot.trade_allowed else "read-only (Investor)"),
+                file=out,
+            )
             print(f"  History Window    : {date_from.strftime('%Y-%m-%d')} -> {date_to.strftime('%Y-%m-%d')} (UTC)", file=out)
             if artifacts is not None:
                 print(f"  Deals Exported    : {artifacts.deals_exported} ({artifacts.trade_deals_exported} trade, {artifacts.balance_ops_exported} balance ops)", file=out)
@@ -466,6 +488,15 @@ def build_arg_parser() -> argparse.ArgumentParser:
         help="With --push-url: skip writing local CSV files (data goes only to LedgerFX).",
     )
     parser.add_argument(
+        "--session-policy",
+        choices=SESSION_POLICIES,
+        default=os.environ.get("LEDGERFX_SESSION_POLICY", "investor_only"),
+        help=(
+            "investor_only (default): refuse sessions that can trade. allow_trading_session: for prop firms "
+            "and brokers that issue no Investor password; read-only use of a trading-capable credential."
+        ),
+    )
+    parser.add_argument(
         "--generate-sample",
         action="store_true",
         help="Generate synthetic sample CSVs into sample_output/ without connecting to MetaTrader 5.",
@@ -496,6 +527,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         chunk_days=args.chunk_days,
         confirm_investor_session=args.confirm_investor_session,
         push_url=args.push_url,
+        session_policy=args.session_policy,
         token_env=args.token_env,
         token_file=args.token_file,
         no_csv=args.no_csv,

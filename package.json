@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/ingest.test.ts && tsx mt5-collector/tests/verify_ledgerfx_import.ts && python3 -m unittest discover -s mt5-collector/tests",
+    "test": "tsx tests/ingest.test.ts && tsx tests/dateUtils.test.ts && tsx tests/insights.test.ts && tsx mt5-collector/tests/verify_ledgerfx_import.ts && python3 -m unittest discover -s mt5-collector/tests",
     "build:worker": "vite build",
     "cf:dev": "vite build && wrangler dev",
     "cf:deploy": "vite build && wrangler deploy"
