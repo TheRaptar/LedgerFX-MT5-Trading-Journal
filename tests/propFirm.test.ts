@@ -52,4 +52,11 @@ ok('trading-day boundary follows the configured zone', () => {
   const s = evaluatePropRules([t(1, -100, '2026-11-24T22:30:00Z')], { ...rules, dayTimeZone: 'Europe/Athens' }, { now: new Date('2026-11-25T00:30:00Z') });
   assert.equal(s.todayDate, '2026-11-25'); assert.equal(s.todayNet, -100); // 22:30Z = 00:30 Athens next day
 });
+ok('broker-reported balance anchors the result, so the starting balance only moves the limits', () => {
+  const trades = [t(1, 500, '2026-11-24T10:00:00Z')];
+  const a = evaluatePropRules(trades, rules, { now, currentBalance: 10700 }); // 200 deposit not in trades
+  assert.equal(a.balance, 10700); assert.equal(a.target.profit, 700);
+  const b = evaluatePropRules(trades, { ...rules, initialBalance: 20000 }, { now, currentBalance: 10700 });
+  assert.equal(b.balance, 10700); assert.equal(b.total.level, 'breached'); // floor 18000
+});
 console.log(`${passed} prop-firm tests passed`);

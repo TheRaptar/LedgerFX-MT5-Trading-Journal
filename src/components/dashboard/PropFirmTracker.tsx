@@ -100,7 +100,7 @@ export function PropFirmTracker({
     const floating = openPositions
       .filter((p) => p.accountId === account.id)
       .reduce((s, p) => s + p.unrealisedProfit + p.swap + p.commission, 0);
-    return evaluatePropRules(trades, state.rules, { floating });
+    return evaluatePropRules(trades, state.rules, { floating, currentBalance: account.balance });
   }, [account, state, closedTrades, openPositions]);
 
   if (!account) return null;
@@ -109,7 +109,13 @@ export function PropFirmTracker({
     setState(next);
     save(account.id, next);
   };
-  const defaults: PropRules = { ...PROP_PRESETS[0].rules, initialBalance: account.initialBalance || account.balance };
+  // Best guess at the challenge start: the recorded initial balance, else current balance minus all realised P/L.
+  const realisedTotal = closedTrades.filter((t) => t.accountId === account.id).reduce((s, t) => s + t.netProfit, 0);
+  const guessedStart = Math.round((account.balance - realisedTotal) * 100) / 100;
+  const defaults: PropRules = {
+    ...PROP_PRESETS[0].rules,
+    initialBalance: account.initialBalance > 0 ? account.initialBalance : guessedStart > 0 ? guessedStart : account.balance,
+  };
 
   const toggle = (
     <button
@@ -157,7 +163,7 @@ export function PropFirmTracker({
             <label className="text-[11px] text-slate-600 dark:text-slate-300">
               Preset{' '}
               <select
-                defaultValue=""
+                value=""
                 onChange={(e) => {
                   const p = PROP_PRESETS.find((x) => x.id === e.target.value);
                   if (p) update({ ...state, rules: { ...p.rules, initialBalance: state.rules.initialBalance } });

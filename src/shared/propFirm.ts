@@ -62,7 +62,7 @@ function gauge(lossUsed: number, limit: number): RuleGauge {
 export function evaluatePropRules(
   trades: ClosedTrade[],
   rules: PropRules,
-  opts: { floating?: number; now?: Date } = {},
+  opts: { floating?: number; now?: Date; currentBalance?: number } = {},
 ): PropStatus {
   const floating = opts.floating ?? 0;
   const tz = rules.dayTimeZone || 'UTC';
@@ -81,6 +81,10 @@ export function evaluatePropRules(
     if (d === today) todayRealised += t.netProfit;
     peak = Math.max(peak, balance);
   }
+  // Anchor to the broker-reported balance when given (covers deposits/withdrawals and any history gaps).
+  const shift = opts.currentBalance != null && Number.isFinite(opts.currentBalance) ? opts.currentBalance - balance : 0;
+  balance += shift;
+  peak = Math.max(peak + shift, balance);
   // Start-of-day balance = balance before any of today's trades.
   dayStart = r2(balance - todayRealised);
   balance = r2(balance);
