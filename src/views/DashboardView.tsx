@@ -15,6 +15,7 @@ import {
 import { MetricTooltip } from '../components/MetricTooltip.tsx';
 import { DashboardCharts } from '../components/dashboard/DashboardCharts.tsx';
 import { FreshnessChip } from '../components/dashboard/primitives.tsx';
+import { PropFirmTracker } from '../components/dashboard/PropFirmTracker.tsx';
 import { dataFreshness, periodSnapshot } from '../shared/insights.ts';
 import { monthBounds, todayIso, weekBounds } from '../shared/dateUtils.ts';
 
@@ -260,6 +261,15 @@ export function DashboardView({
           closedTrades={closedTrades}
           settings={settings}
           onNavigate={onNavigate}
+        />
+      )}
+
+      {accounts.length > 0 && (
+        <PropFirmTracker
+          accounts={accounts}
+          closedTrades={closedTrades}
+          openPositions={openPositions}
+          settings={settings}
         />
       )}
 
