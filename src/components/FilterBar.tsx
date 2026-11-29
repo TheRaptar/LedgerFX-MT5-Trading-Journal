@@ -17,6 +17,9 @@ export const EMPTY_FILTERS: FilterState = {
   strategy: 'all',
   session: 'all',
   outcome: 'all',
+  direction: 'all',
+  minProfit: '',
+  maxProfit: '',
   dateFrom: '',
   dateTo: '',
   search: '',
@@ -36,6 +39,9 @@ export function FilterBar({
     filters.strategy !== 'all' ||
     filters.session !== 'all' ||
     filters.outcome !== 'all' ||
+    filters.direction !== 'all' ||
+    Boolean(filters.minProfit) ||
+    Boolean(filters.maxProfit) ||
     Boolean(filters.dateFrom) ||
     Boolean(filters.dateTo) ||
     Boolean(filters.search.trim());
@@ -135,6 +141,39 @@ export function FilterBar({
           <option value="loss">Losing Trades</option>
           <option value="breakeven">Break-Even</option>
         </select>
+
+        <select
+          aria-label="Filter by direction"
+          value={filters.direction}
+          onChange={(e) => update('direction', e.target.value as FilterState['direction'])}
+          className="px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+        >
+          <option value="all">Buy and Sell</option>
+          <option value="BUY">Buys only</option>
+          <option value="SELL">Sells only</option>
+        </select>
+
+        <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
+          <input
+            type="number"
+            inputMode="decimal"
+            aria-label="Minimum net profit"
+            placeholder="Min P/L"
+            value={filters.minProfit}
+            onChange={(e) => update('minProfit', e.target.value)}
+            className="w-24 px-2 py-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100"
+          />
+          <span aria-hidden="true">to</span>
+          <input
+            type="number"
+            inputMode="decimal"
+            aria-label="Maximum net profit"
+            placeholder="Max P/L"
+            value={filters.maxProfit}
+            onChange={(e) => update('maxProfit', e.target.value)}
+            className="w-24 px-2 py-1.5 text-xs font-mono rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100"
+          />
+        </div>
 
         <div className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <input

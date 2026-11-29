@@ -461,9 +461,10 @@ export function SettingsView({
         </div>
 
         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
-          All trading records, journal entries, and daily reflections are stored locally in your
-          personal SQLite database and never shared with third-party trackers. MT5 read-only
-          credentials are encrypted at rest with AES-256-GCM and never exposed to client logs.
+          All trading records, journal entries, screenshots and daily reflections are kept in your own
+          private database, separate from every other user, and are never shared with third-party trackers.
+          Stored MT5 passwords are encrypted with AES-256-GCM using a key that is kept outside the database,
+          and are never written to logs or sent to your browser.
         </p>
 
         {showPrivacyPolicy && (

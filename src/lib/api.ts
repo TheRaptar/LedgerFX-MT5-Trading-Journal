@@ -69,6 +69,8 @@ export interface AuthStatusResponse {
   masterConsent?: { version: string; text: string };
 }
 
+export interface ScreenshotMeta { id: string; mime: string; bytes: number; caption: string; createdAtUtc: string }
+
 export type PasswordType = 'investor' | 'master';
 
 export interface ConnectBody {
@@ -277,6 +279,18 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(backupEnvelope),
     }),
+
+  listScreenshots: (accountId: string, positionId: number) =>
+    apiRequest<{ screenshots: ScreenshotMeta[] }>(
+      `/api/trades/${encodeURIComponent(accountId)}/${encodeURIComponent(String(positionId))}/screenshots`,
+    ),
+  getScreenshot: (id: string) => apiRequest<{ id: string; mime: string; data: string }>(`/api/screenshots/${encodeURIComponent(id)}`),
+  uploadScreenshot: (accountId: string, positionId: number, body: { mime: string; data: string; caption?: string }) =>
+    apiRequest<ScreenshotMeta>(
+      `/api/trades/${encodeURIComponent(accountId)}/${encodeURIComponent(String(positionId))}/screenshots`,
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  deleteScreenshot: (id: string) => apiRequest<{ ok: boolean }>(`/api/screenshots/${encodeURIComponent(id)}`, { method: 'DELETE' }),
 
   eraseAllData: () =>
     apiRequest<BootstrapPayload>('/api/data/erase-all', {

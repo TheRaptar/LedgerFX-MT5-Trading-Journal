@@ -297,6 +297,9 @@ export interface FilterState {
   strategy: string; // 'all' or strategy
   session: string; // 'all' or session
   outcome: 'all' | 'win' | 'loss' | 'breakeven';
+  direction: 'all' | 'BUY' | 'SELL';
+  minProfit: string; // net P/L lower bound, '' = none
+  maxProfit: string; // net P/L upper bound, '' = none
   dateFrom: string; // YYYY-MM-DD or ''
   dateTo: string; // YYYY-MM-DD or ''
   search: string;

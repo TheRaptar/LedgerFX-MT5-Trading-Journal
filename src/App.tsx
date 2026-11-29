@@ -242,6 +242,9 @@ export default function App() {
       if (filters.strategy !== 'all' && strat !== filters.strategy) return false;
       if (filters.session !== 'all' && t.session !== filters.session) return false;
       if (filters.outcome !== 'all' && t.outcome !== filters.outcome) return false;
+      if (filters.direction !== 'all' && t.direction !== filters.direction) return false;
+      if (filters.minProfit !== '' && Number.isFinite(Number(filters.minProfit)) && t.netProfit < Number(filters.minProfit)) return false;
+      if (filters.maxProfit !== '' && Number.isFinite(Number(filters.maxProfit)) && t.netProfit > Number(filters.maxProfit)) return false;
       const day = getIsoDayInZone(t.closeTimeUtc, settings.displayTimeZone);
       if (filters.dateFrom && day < filters.dateFrom) return false;
       if (filters.dateTo && day > filters.dateTo) return false;

@@ -684,6 +684,7 @@ export function registerRoutes(app: AppLike): void {
       return;
     }
     db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(id);
+    db.prepare('DELETE FROM trade_screenshots WHERE account_id = ?').run(id);
     db.prepare('DELETE FROM mt5_accounts WHERE id = ?').run(id);
     await notifyQueue(storeOf(req), id, null);
     appendAuditLog(
@@ -1006,6 +1007,57 @@ export function registerRoutes(app: AppLike): void {
     });
   });
 
+
+  // ---- Trade screenshots: compressed in the browser, stored in the user's own database (no extra service, no cost) ----
+  const SHOT_MAX_BYTES = 600 * 1024;
+  const SHOT_MAX_PER_TRADE = 8;
+  const SHOT_MAX_TOTAL = 60 * 1024 * 1024;
+  const shotMagic = (buf: Buffer, mime: string): boolean =>
+    mime === 'image/png' ? buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
+    : mime === 'image/jpeg' ? buf[0] === 0xff && buf[1] === 0xd8
+    : buf.subarray(0, 4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP';
+
+  app.get('/api/trades/:accountId/:positionId/screenshots', requireAuth, (req: Request, res: Response) => {
+    const db = getDb();
+    const rows = db.prepare('SELECT id, mime, bytes, caption, created_at FROM trade_screenshots WHERE account_id = ? AND position_id = ? ORDER BY created_at').all(req.params.accountId, Number(req.params.positionId)) as Array<{ id: string; mime: string; bytes: number; caption: string; created_at: string }>;
+    res.json({ screenshots: rows.map((r) => ({ id: r.id, mime: r.mime, bytes: r.bytes, caption: r.caption, createdAtUtc: r.created_at })) });
+  });
+
+  app.get('/api/screenshots/:id', requireAuth, (req: Request, res: Response) => {
+    const row = getDb().prepare('SELECT id, mime, data_b64 FROM trade_screenshots WHERE id = ?').get(req.params.id) as { id: string; mime: string; data_b64: string } | undefined;
+    if (!row) { res.status(404).json({ error: 'Screenshot not found.' }); return; }
+    res.json({ id: row.id, mime: row.mime, data: row.data_b64 });
+  });
+
+  app.post('/api/trades/:accountId/:positionId/screenshots', requireAuth, (req: Request, res: Response) => {
+    const db = getDb();
+    const accountId = req.params.accountId;
+    const positionId = Number(req.params.positionId);
+    if (!Number.isInteger(positionId) || positionId <= 0) { res.status(400).json({ error: 'Invalid position ID.' }); return; }
+    if (!db.prepare('SELECT 1 FROM mt5_accounts WHERE id = ?').get(accountId)) { res.status(404).json({ error: 'MT5 account not found.' }); return; }
+    const mime = String(req.body?.mime ?? '');
+    const data = String(req.body?.data ?? '');
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) { res.status(400).json({ error: 'Use a PNG, JPEG or WebP image.' }); return; }
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(data)) { res.status(400).json({ error: 'The image data is not valid.' }); return; }
+    const buf = Buffer.from(data, 'base64');
+    if (buf.length > SHOT_MAX_BYTES) { res.status(413).json({ error: 'This image is still too large after compression (limit 600 KB). Crop it and try again.' }); return; }
+    if (!shotMagic(buf, mime)) { res.status(400).json({ error: 'The file is not the image type it claims to be.' }); return; }
+    const count = Number((db.prepare('SELECT COUNT(*) AS n FROM trade_screenshots WHERE account_id = ? AND position_id = ?').get(accountId, positionId) as { n: number }).n);
+    if (count >= SHOT_MAX_PER_TRADE) { res.status(409).json({ error: `A trade can hold up to ${SHOT_MAX_PER_TRADE} screenshots.` }); return; }
+    const total = Number((db.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM trade_screenshots').get() as { n: number }).n);
+    if (total + buf.length > SHOT_MAX_TOTAL) { res.status(409).json({ error: 'You reached the 60 MB screenshot allowance. Delete older screenshots to add more.' }); return; }
+    const id = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    const createdAt = new Date().toISOString();
+    const caption = String(req.body?.caption ?? '').slice(0, 200);
+    db.prepare('INSERT INTO trade_screenshots (id, account_id, position_id, mime, data_b64, bytes, caption, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(id, accountId, positionId, mime, data, buf.length, caption, createdAt);
+    res.status(201).json({ id, mime, bytes: buf.length, caption, createdAtUtc: createdAt });
+  });
+
+  app.delete('/api/screenshots/:id', requireAuth, (req: Request, res: Response) => {
+    getDb().prepare('DELETE FROM trade_screenshots WHERE id = ?').run(req.params.id);
+    res.json({ ok: true });
+  });
+
   // Save per-trade journal entry (prices/volumes remain immutable in mt5_deals)
   app.put('/api/trades/:accountId/:positionId/journal', requireAuth, (req: Request, res: Response) => {
     const db = getDb();
@@ -1230,6 +1282,7 @@ export function registerRoutes(app: AppLike): void {
     const tx = db.transaction(() => {
       db.prepare('DELETE FROM mt5_credentials').run();
       db.prepare('DELETE FROM mt5_accounts').run();
+      db.prepare('DELETE FROM trade_screenshots').run();
       db.prepare('DELETE FROM daily_journals').run();
       db.prepare('DELETE FROM periodic_reviews').run();
       db.prepare('DELETE FROM calendar_events').run();

@@ -130,6 +130,27 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(JSON.stringify(ab).includes('alice-investor-pw'), false); // password never returned
   });
 
+  await test('trade screenshots: validated, limited, private per user, deleted with the account', async () => {
+    const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(200, 1)]).toString('base64');
+    const url = `/api/trades/${aliceAcc}/200/screenshots`;
+    const up = await alice.call('POST', url, { mime: 'image/png', data: png, caption: 'entry' });
+    assert.equal(up.status, 201, JSON.stringify(up.json));
+    assert.equal((await alice.call('POST', url, { mime: 'image/png', data: Buffer.from('not an image at all').toString('base64') })).status, 400);
+    assert.equal((await alice.call('POST', url, { mime: 'text/html', data: png })).status, 400);
+    assert.equal((await alice.call('POST', url, { mime: 'image/png', data: '<script>' })).status, 400);
+    const big = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47]), Buffer.alloc(700 * 1024)]).toString('base64');
+    assert.equal((await alice.call('POST', url, { mime: 'image/png', data: big })).status, 413);
+    assert.equal((await alice.call('GET', url)).json.screenshots.length, 1);
+    const got = await alice.call('GET', `/api/screenshots/${up.json.id}`);
+    assert.equal(got.json.data, png);
+    assert.equal((await bob.call('GET', `/api/screenshots/${up.json.id}`)).status, 404);
+    assert.equal((await bob.call('POST', url, { mime: 'image/png', data: png })).status, 404);
+    for (let i = 0; i < 7; i++) assert.equal((await alice.call('POST', url, { mime: 'image/png', data: png })).status, 201);
+    assert.equal((await alice.call('POST', url, { mime: 'image/png', data: png })).status, 409); // 8 per trade
+    assert.equal((await alice.call('DELETE', `/api/screenshots/${up.json.id}`)).status, 200);
+    assert.equal((await alice.call('GET', url)).json.screenshots.length, 7);
+  });
+
   await test("one user cannot read, sync, reconnect or delete another user's account", async () => {
     for (const [m, u] of [
       ['POST', `/api/accounts/${aliceAcc}/sync-now`], ['DELETE', `/api/accounts/${aliceAcc}/credentials`],
