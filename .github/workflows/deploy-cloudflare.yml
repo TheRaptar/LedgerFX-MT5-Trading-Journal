@@ -27,7 +27,7 @@ jobs:
           node-version: 22
       - run: npm install --legacy-peer-deps
       - run: npx tsc --noEmit && npx tsc -p worker
-      - run: npx tsx tests/ingest.test.ts && npx tsx tests/dateUtils.test.ts && npx tsx tests/insights.test.ts
+      - run: npx tsx tests/ingest.test.ts && npx tsx tests/dateUtils.test.ts && npx tsx tests/insights.test.ts && npx tsx tests/propFirm.test.ts
       - run: npx vite build
       - uses: cloudflare/wrangler-action@v3
         with:
