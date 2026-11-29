@@ -50,6 +50,9 @@ import {
   type IngestAccountRow,
 } from './ingest.ts';
 import { MT5_EET_US_DST_ZONE } from '../src/shared/timeUtils.ts';
+import { MASTER_CONSENT_TEXT, notifyQueue, userOps } from './userStore.ts';
+import { detectServer } from '../src/shared/mt5Servers.ts';
+import { wakeWorker } from './wake.ts';
 
 const syncingAccounts = new Set<string>();
 const incrementalSyncCounter = new Map<string, number>();
@@ -112,6 +115,10 @@ function getStoredOwnerHash(): string | null {
 }
 
 function extractBearerToken(req: Request): string | null {
+  // Multi-user hosts put the (cookie-derived) session token here after verifying the cookie signature; the
+  // token is still checked against THIS user's own session table, so it cannot open another user's data.
+  const forwarded = req.headers['x-ledgerfx-session'];
+  if (typeof forwarded === 'string' && forwarded) return forwarded;
   const authHeader = req.headers.authorization as string | undefined;
   if (!authHeader || !authHeader.startsWith('Bearer ')) return null;
   return authHeader.slice(7).trim() || null;
@@ -456,6 +463,118 @@ export function registerRoutes(app: AppLike): void {
     res.status(201).json(loadBootstrapPayload(db));
   });
 
+
+  // ---- LedgerFX-managed MT5 connection (encrypted credentials, synced by the sync worker; read-only) ----
+  const storeOf = (req: Request): string => {
+    const h = req.headers['x-ledgerfx-store'];
+    return typeof h === 'string' && h ? h : 'primary';
+  };
+  const validLogin = (v: string) => /^\d{3,12}$/.test(v);
+  const validServer = (v: string) => /^[A-Za-z0-9 ._:\-\[\]()]{2,80}$/.test(v);
+  const parsePassword = (body: any) => ({
+    password: typeof body?.password === 'string' ? body.password : '',
+    passwordType: body?.passwordType === 'master' ? ('master' as const) : ('investor' as const),
+    mode: body?.mode === 'once' ? ('once' as const) : ('stored' as const),
+    masterConsent: body?.masterConsent === true,
+  });
+
+  app.get('/api/connect/consent', requireAuth, (_req: Request, res: Response) => {
+    res.json({ version: 'master-v1', text: MASTER_CONSENT_TEXT });
+  });
+
+  app.post('/api/server-detect', requireAuth, (req: Request, res: Response) => {
+    const d = detectServer(String(req.body?.server ?? ''));
+    res.json({ firm: d.profile?.firm ?? null, kind: d.profile?.kind ?? null, confidence: d.confidence, guidance: d.guidance });
+  });
+
+  // Create an account AND store its credentials in one step. Verification happens on the sync worker.
+  app.post('/api/accounts/connect', requireAuth, async (req: Request, res: Response) => {
+    const db = getDb();
+    const b = req.body ?? {};
+    const accountLogin = String(b.accountLogin ?? '').trim();
+    const brokerServer = String(b.brokerServer ?? '').trim();
+    const friendlyName = String(b.friendlyName ?? '').trim().slice(0, 60) || `MT5 ${accountLogin}`;
+    if (!validLogin(accountLogin)) { res.status(400).json({ error: 'MT5 login must be the account number (digits only).' }); return; }
+    if (!validServer(brokerServer)) { res.status(400).json({ error: 'Enter the MT5 server name exactly as your broker shows it.' }); return; }
+    const duplicate = db.prepare('SELECT 1 FROM mt5_accounts WHERE account_login = ? AND lower(broker_server) = lower(?)').get(accountLogin, brokerServer);
+    if (duplicate) { res.status(409).json({ error: 'This MT5 account is already connected.' }); return; }
+    const cred = parsePassword(b);
+    if (cred.passwordType === 'master' && !cred.masterConsent) {
+      res.status(400).json({ error: 'Master password needs your explicit consent. Tick the consent box, or use the Investor password.' });
+      return;
+    }
+    const detected = detectServer(brokerServer);
+    const id = `acc_${Date.now()}_${Math.floor(Math.random() * 1000)}`;
+    const nowIso = new Date().toISOString();
+    const account: MT5Account = {
+      id, friendlyName, accountLogin,
+      brokerName: String(b.brokerName ?? '').trim().slice(0, 60) || detected.profile?.firm || 'MetaTrader 5 Broker',
+      brokerServer,
+      environment: b.environment === 'demo' ? 'demo' : 'live',
+      accountMode: 'hedging', currency: String(b.currency ?? 'USD').trim().toUpperCase().slice(0, 6) || 'USD', leverage: 100,
+      serverTimeZone: MT5_EET_US_DST_ZONE, serverUtcOffsetLabel: 'GMT+2',
+      connectionType: 'managed', hasCredentials: true, initialBalance: 0, balance: 0, equity: 0, lastSyncUtc: null,
+      highestDealTicket: 0, earliestAvailableUtc: null, expectedStartUtc: null,
+      syncNotice: 'Verifying the login with the broker.', integrityWarnings: [], createdAtUtc: nowIso,
+    };
+    let nextDueUtc = nowIso;
+    try {
+      db.transaction(() => {
+        insertAccountRow(db, account, null);
+        nextDueUtc = userOps.saveCredentials(db, { storeName: storeOf(req) }, { accountId: id, ...cred }).nextDueUtc;
+      })();
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not connect the account.' });
+      return;
+    }
+    await notifyQueue(storeOf(req), id, nextDueUtc);
+    void wakeWorker();
+    res.status(201).json({ accountId: id, ...loadBootstrapPayload(db) });
+  });
+
+  // Re-enter or replace the stored password (reconnect after a rejected login, or switch password type).
+  app.post('/api/accounts/:id/credentials', requireAuth, async (req: Request, res: Response) => {
+    const db = getDb();
+    const id = req.params.id;
+    if (!db.prepare('SELECT 1 FROM mt5_accounts WHERE id = ?').get(id)) { res.status(404).json({ error: 'MT5 account not found.' }); return; }
+    try {
+      const due = userOps.saveCredentials(db, { storeName: storeOf(req) }, { accountId: id, ...parsePassword(req.body) }).nextDueUtc;
+      await notifyQueue(storeOf(req), id, due);
+    } catch (err) {
+      res.status(400).json({ error: err instanceof Error ? err.message : 'Could not save the password.' });
+      return;
+    }
+    void wakeWorker();
+    res.json(loadBootstrapPayload(db));
+  });
+
+  // Disconnect: deletes the stored password immediately; imported history stays.
+  app.delete('/api/accounts/:id/credentials', requireAuth, async (req: Request, res: Response) => {
+    const db = getDb();
+    const id = req.params.id;
+    if (!db.prepare('SELECT 1 FROM mt5_accounts WHERE id = ?').get(id)) { res.status(404).json({ error: 'MT5 account not found.' }); return; }
+    userOps.clearCredentials(db, { storeName: storeOf(req) }, id);
+    await notifyQueue(storeOf(req), id, null);
+    res.json(loadBootstrapPayload(db));
+  });
+
+  app.post('/api/accounts/:id/sync-now', requireAuth, async (req: Request, res: Response) => {
+    const db = getDb();
+    const due = userOps.requestSyncNow(db, { storeName: storeOf(req) }, req.params.id);
+    if (!due) { res.status(409).json({ error: 'This account has no stored login. Reconnect it first.' }); return; }
+    await notifyQueue(storeOf(req), req.params.id, due);
+    void wakeWorker();
+    res.json(loadBootstrapPayload(db));
+  });
+
+  app.patch('/api/accounts/:id/sync-interval', requireAuth, (req: Request, res: Response) => {
+    const db = getDb();
+    const minutes = Math.round(Number(req.body?.minutes));
+    if (!Number.isFinite(minutes) || minutes < 60 || minutes > 1440) { res.status(400).json({ error: 'Choose between 60 and 1440 minutes.' }); return; }
+    db.prepare('UPDATE mt5_accounts SET sync_interval_minutes = ? WHERE id = ?').run(minutes, req.params.id);
+    res.json(loadBootstrapPayload(db));
+  });
+
   // Update MT5 account friendly name or re-validate encrypted credentials
   app.patch('/api/accounts/:id', requireAuth, (req: Request, res: Response) => {
     const db = getDb();
@@ -554,7 +673,7 @@ export function registerRoutes(app: AppLike): void {
   });
 
   // Unlink MT5 account and cascade-delete all associated records (GDPR/privacy)
-  app.delete('/api/accounts/:id', requireAuth, (req: Request, res: Response) => {
+  app.delete('/api/accounts/:id', requireAuth, async (req: Request, res: Response) => {
     const db = getDb();
     const id = req.params.id;
     const existing = db.prepare('SELECT friendly_name, account_login FROM mt5_accounts WHERE id = ?').get(id) as
@@ -564,7 +683,9 @@ export function registerRoutes(app: AppLike): void {
       res.status(404).json({ error: 'Account not found.' });
       return;
     }
+    db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(id);
     db.prepare('DELETE FROM mt5_accounts WHERE id = ?').run(id);
+    await notifyQueue(storeOf(req), id, null);
     appendAuditLog(
       db,
       'ACCOUNT_UNLINKED',
@@ -597,6 +718,17 @@ export function registerRoutes(app: AppLike): void {
     try {
       // Only the explicit demo sandbox may ever generate simulated deals. Real accounts receive data
       // exclusively from the collector (push) or CSV import, so "Sync" must never touch them.
+      if (account.connectionType === 'managed') {
+        const due = userOps.requestSyncNow(db, { storeName: storeOf(req) }, id);
+        if (due) { await notifyQueue(storeOf(req), id, due); void wakeWorker(); }
+        res.json({
+          importedDealsCount: 0,
+          message: due
+            ? 'Sync requested. The LedgerFX worker will fetch new history shortly; this page updates by itself.'
+            : 'This account has no stored login. Reconnect it to resume automatic sync.',
+        });
+        return;
+      }
       if (account.connectionType === 'collector' || account.connectionType === 'csv_import') {
         res.json({
           importedDealsCount: 0,
@@ -1096,6 +1228,7 @@ export function registerRoutes(app: AppLike): void {
     }
 
     const tx = db.transaction(() => {
+      db.prepare('DELETE FROM mt5_credentials').run();
       db.prepare('DELETE FROM mt5_accounts').run();
       db.prepare('DELETE FROM daily_journals').run();
       db.prepare('DELETE FROM periodic_reviews').run();

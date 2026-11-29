@@ -17,6 +17,11 @@ import {
 import { encryptCredentialPayload } from './crypto.ts';
 import { createInitialSeedBundle } from './mt5Fixtures.ts';
 
+import { AsyncLocalStorage } from 'node:async_hooks';
+
+/** Multi-user Node host: the database of the user whose request is being handled. */
+export const tenantDbStore = new AsyncLocalStorage<SyncDb>();
+
 let dbProvider: (() => SyncDb) | null = null;
 let ephemeralEncSecret: string | null = null;
 
@@ -47,6 +52,8 @@ export function setDbProvider(provider: () => SyncDb): void {
 }
 
 export function getDb(): SyncDb {
+  const tenant = tenantDbStore.getStore();
+  if (tenant) return tenant;
   if (!dbProvider) throw new Error('No database provider configured.');
   return dbProvider();
 }
@@ -69,6 +76,39 @@ function migrateSchema(db: SyncDb): void {
   if (!cols.includes('reported_equity')) {
     db.exec('ALTER TABLE mt5_accounts ADD COLUMN reported_equity REAL');
   }
+  const managedCols: Array<[string, string]> = [
+    ['sync_state', "TEXT NOT NULL DEFAULT 'idle'"],
+    ['sync_error_code', 'TEXT'],
+    ['sync_error_detail', 'TEXT'],
+    ['sync_interval_minutes', 'INTEGER NOT NULL DEFAULT 180'],
+    ['last_attempt_utc', 'TEXT'],
+    ['next_sync_due_utc', 'TEXT'],
+    ['consecutive_failures', 'INTEGER NOT NULL DEFAULT 0'],
+  ];
+  for (const [name, def] of managedCols) {
+    if (!cols.includes(name)) db.exec(`ALTER TABLE mt5_accounts ADD COLUMN ${name} ${def}`);
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS user_profile (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      user_id TEXT NOT NULL,
+      email TEXT NOT NULL,
+      display_name TEXT NOT NULL,
+      password_hash TEXT NOT NULL,
+      recovery_hash TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS mt5_credentials (
+      account_id TEXT PRIMARY KEY,
+      password_type TEXT NOT NULL,
+      store_mode TEXT NOT NULL,
+      ciphertext TEXT NOT NULL,
+      consent_at TEXT,
+      consent_version TEXT,
+      created_at TEXT NOT NULL,
+      expires_at TEXT
+    );
+  `);
   db.exec(`
     CREATE INDEX IF NOT EXISTS idx_deals_account_position ON mt5_deals(account_id, position_id);
     CREATE INDEX IF NOT EXISTS idx_deals_utc_time ON mt5_deals(utc_time);
@@ -659,6 +699,12 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     Record<string, unknown>
   >;
 
+  const credentialInfo = new Map<string, { password_type: string; store_mode: string; consent_at: string | null }>(
+    (db.prepare('SELECT account_id, password_type, store_mode, consent_at FROM mt5_credentials').all() as Array<any>).map(
+      (c) => [String(c.account_id), c] as const,
+    ),
+  );
+
   const accounts: MT5Account[] = accountRows.map((r) => ({
     id: String(r.id),
     friendlyName: String(r.friendly_name),
@@ -673,7 +719,17 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     serverUtcOffsetLabel: String(r.server_utc_offset_label),
     connectionType: r.connection_type as MT5Account['connectionType'],
     bridgeUrl: r.bridge_url ? String(r.bridge_url) : undefined,
-    hasCredentials: Boolean(r.encrypted_credentials),
+    hasCredentials: Boolean(r.encrypted_credentials) || credentialInfo.has(String(r.id)),
+    syncState: (r.sync_state as MT5Account['syncState']) ?? 'idle',
+    syncErrorCode: r.sync_error_code ? String(r.sync_error_code) : null,
+    syncErrorDetail: r.sync_error_detail ? String(r.sync_error_detail) : null,
+    passwordType: (credentialInfo.get(String(r.id))?.password_type as MT5Account['passwordType']) ?? null,
+    credentialMode: (credentialInfo.get(String(r.id))?.store_mode as MT5Account['credentialMode']) ?? null,
+    masterConsentAt: credentialInfo.get(String(r.id))?.consent_at ?? null,
+    syncIntervalMinutes: Number(r.sync_interval_minutes ?? 180),
+    lastAttemptUtc: r.last_attempt_utc ? String(r.last_attempt_utc) : null,
+    nextSyncDueUtc: r.next_sync_due_utc ? String(r.next_sync_due_utc) : null,
+    consecutiveFailures: Number(r.consecutive_failures ?? 0),
     hasIngestToken: Boolean(r.ingest_token_hash),
     reportedBalance: r.reported_balance !== null && r.reported_balance !== undefined ? Number(r.reported_balance) : null,
     reportedEquity: r.reported_equity !== null && r.reported_equity !== undefined ? Number(r.reported_equity) : null,

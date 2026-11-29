@@ -1,0 +1,341 @@
+/**
+ * Multi-user, isolation, credential-vault and sync-worker tests against the REAL Express stack
+ * (gateway + per-user SQLite stores + routes). Synthetic data only.
+ * Run with: npx tsx tests/multiuser.test.ts
+ */
+process.env.CREDENTIAL_ENCRYPTION_KEY = 'test-master-key-0123456789abcdef0123456789';
+process.env.SESSION_SIGNING_SECRET = 'test-session-secret-0123456789abcdef0123456789';
+process.env.WORKER_TOKEN = 'test-worker-token-0123456789abcdef';
+
+import assert from 'node:assert/strict';
+import express from 'express';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import type { AddressInfo } from 'node:net';
+import { createNodeHost, configFromEnv, expressMultiUser } from '../server/hostNode.ts';
+import { registerRoutes, securityHeaders } from '../server/routes.ts';
+import type { AppLike } from '../server/web.ts';
+import { credentialAad, openSecret, sealSecret } from '../server/vault.ts';
+import { registryOps } from '../server/registry.ts';
+import { classifyMt5Failure, describeSyncError } from '../src/shared/mt5Errors.ts';
+import { detectServer, searchServers } from '../src/shared/mt5Servers.ts';
+
+let passed = 0;
+async function test(name: string, fn: () => Promise<void> | void): Promise<void> {
+  await fn();
+  passed++;
+  console.log(`  ok  ${name}`);
+}
+
+const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'lfx-mu-'));
+const node = createNodeHost({ dataDir });
+const app = express();
+app.use((req, res, next) => securityHeaders(req as never, res as never, next));
+app.use(express.json({ limit: '25mb' }));
+app.use('/api', expressMultiUser(node.host, configFromEnv(), node.openStore));
+registerRoutes(app as unknown as AppLike);
+const server = app.listen(0);
+const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+class Client {
+  cookie = '';
+  constructor(public name: string) {}
+  async call(method: string, url: string, body?: unknown, extra: Record<string, string> = {}) {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-ledgerfx-csrf': '1', ...extra };
+    if (this.cookie) headers.cookie = this.cookie;
+    const res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const set = res.headers.get('set-cookie');
+    if (set) this.cookie = set.split(';')[0].endsWith('=') ? '' : set.split(';')[0];
+    let json: any = null;
+    try { json = await res.json(); } catch { /* empty */ }
+    return { status: res.status, json, headers: res.headers };
+  }
+}
+const worker = (method: string, url: string, body?: unknown, token = process.env.WORKER_TOKEN!) =>
+  fetch(base + url, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) })
+    .then(async (r) => ({ status: r.status, json: (await r.json().catch(() => null)) as any }));
+
+const PW = 'correct horse battery';
+const alice = new Client('alice');
+const bob = new Client('bob');
+
+const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = false) => ({
+  accountInfo: { login, server, tradeAllowed, balance: 10097.1, equity: 10097.1 },
+  balanceOperations: [{ ticket: 1, dealType: 'DEAL_TYPE_BALANCE', profit: 10000, serverTime: '2026.07.01 08:00:00', comment: 'Deposit' }],
+  deals: [
+    { ticket: 2, orderId: 20, positionId: 200, symbol: 'EURUSD', dealType: 'DEAL_TYPE_BUY', dealEntry: 'DEAL_ENTRY_IN', volume: 0.5, price: 1.1, profit: 0, commission: -1.5, swap: 0, sl: 1.095, tp: 1.12, serverTime: '2026.07.02 10:00:00', comment: '' },
+    { ticket: 3, orderId: 21, positionId: 200, symbol: 'EURUSD', dealType: 'DEAL_TYPE_SELL', dealEntry: 'DEAL_ENTRY_OUT', volume: 0.5, price: 1.104, profit: 100, commission: -1.5, swap: 0.1, sl: 1.095, tp: 1.12, serverTime: '2026.07.02 15:00:00', comment: '' },
+  ],
+  openPositions: [],
+});
+
+(async () => {
+  // ---- registration & login ------------------------------------------------------------------------------
+  await test('registration validates input and issues a recovery code + HttpOnly SameSite=Strict cookie', async () => {
+    assert.equal((await alice.call('POST', '/api/auth/register', { email: 'nope', password: PW, displayName: 'A' })).status, 400);
+    assert.equal((await alice.call('POST', '/api/auth/register', { email: 'a@x.io', password: 'short', displayName: 'A' })).status, 400);
+    const r = await alice.call('POST', '/api/auth/register', { email: 'Alice@X.io', password: PW, displayName: 'Alice' });
+    assert.equal(r.status, 201);
+    assert.match(r.json.recoveryCode, /^[A-Z2-9]{4}(-[A-Z2-9]{4}){3}$/);
+    const set = r.headers.get('set-cookie')!;
+    assert.match(set, /HttpOnly/); assert.match(set, /SameSite=Strict/);
+    assert.equal(JSON.stringify(r.json).includes(PW), false);
+    assert.equal((await bob.call('POST', '/api/auth/register', { email: 'bob@x.io', password: PW + '2', displayName: 'Bob' })).status, 201);
+  });
+
+  await test('email is unique (case-insensitive) and login is generic on failure', async () => {
+    const dup = new Client('dup');
+    assert.equal((await dup.call('POST', '/api/auth/register', { email: 'ALICE@x.io', password: PW, displayName: 'X' })).status, 409);
+    const bad = new Client('bad');
+    const wrongPw = await bad.call('POST', '/api/auth/login', { email: 'alice@x.io', password: 'wrong-password-1' });
+    const noUser = await bad.call('POST', '/api/auth/login', { email: 'ghost@x.io', password: 'wrong-password-1' });
+    assert.equal(wrongPw.status, 401); assert.equal(noUser.status, 401);
+    assert.equal(wrongPw.json.error, noUser.json.error); // no account enumeration
+  });
+
+  await test('login throttling locks after repeated failures', async () => {
+    const c = new Client('brute');
+    let last = 0;
+    for (let i = 0; i < 7; i++) last = (await c.call('POST', '/api/auth/login', { email: 'victim@x.io', password: 'nope-nope-nope' })).status;
+    assert.equal(last, 429);
+  });
+
+  await test('status reports the signed-in user; protected routes need a session', async () => {
+    const s = await alice.call('GET', '/api/auth/status');
+    assert.equal(s.json.authenticated, true); assert.equal(s.json.user.email, 'alice@x.io');
+    const anon = new Client('anon');
+    assert.equal((await anon.call('GET', '/api/bootstrap')).status, 401);
+    assert.equal((await anon.call('GET', '/api/auth/status')).json.authenticated, false);
+  });
+
+  // ---- isolation -----------------------------------------------------------------------------------------
+  let aliceAcc = '';
+  let bobAcc = '';
+  await test('each user connects accounts; data stays private (accounts and bootstrap)', async () => {
+    const a = await alice.call('POST', '/api/accounts/connect', { accountLogin: '20769233', brokerServer: 'FundingPips-SIM1', password: 'alice-investor-pw', passwordType: 'investor', mode: 'stored' });
+    assert.equal(a.status, 201);
+    aliceAcc = a.json.accountId;
+    const b = await bob.call('POST', '/api/accounts/connect', { accountLogin: '555111', brokerServer: 'Pepperstone-Demo', password: 'bob-investor-pw', passwordType: 'investor', mode: 'stored' });
+    assert.equal(b.status, 201);
+    bobAcc = b.json.accountId;
+    const ab = (await alice.call('GET', '/api/bootstrap')).json;
+    const bb = (await bob.call('GET', '/api/bootstrap')).json;
+    assert.deepEqual(ab.accounts.map((x: any) => x.accountLogin), ['20769233']);
+    assert.deepEqual(bb.accounts.map((x: any) => x.accountLogin), ['555111']);
+    assert.equal(ab.accounts[0].brokerName, 'FundingPips'); // detected from the server name
+    assert.equal(JSON.stringify(ab).includes('alice-investor-pw'), false); // password never returned
+  });
+
+  await test("one user cannot read, sync, reconnect or delete another user's account", async () => {
+    for (const [m, u] of [
+      ['POST', `/api/accounts/${aliceAcc}/sync-now`], ['DELETE', `/api/accounts/${aliceAcc}/credentials`],
+      ['DELETE', `/api/accounts/${aliceAcc}`], ['POST', `/api/accounts/${aliceAcc}/credentials`],
+    ] as const) {
+      const r = await bob.call(m, u, { password: 'x-pw', passwordType: 'investor' });
+      assert.ok(r.status === 404 || r.status === 409, `${m} ${u} -> ${r.status}`);
+    }
+    assert.equal((await alice.call('GET', '/api/bootstrap')).json.accounts.length, 1);
+  });
+
+  await test('forged, tampered or swapped cookies are rejected; client-supplied internal headers are ignored', async () => {
+    const aliceCookie = alice.cookie.split('=')[1];
+    const [store, token, sig] = aliceCookie.split('.');
+    const forgeries = [`${store}.${token}.${sig.slice(0, -2)}xx`, `${store}x.${token}.${sig}`, `u_deadbeef.${token}.${sig}`, 'garbage'];
+    for (const f of forgeries) {
+      const r = await fetch(base + '/api/bootstrap', { headers: { cookie: `lfx_session=${f}` } });
+      assert.equal(r.status, 401);
+    }
+    // Bob tries to ride Alice's store by sending her store name in a header with his own cookie.
+    const r = await bob.call('GET', '/api/bootstrap', undefined, { 'x-ledgerfx-store': store, 'x-ledgerfx-session': token });
+    assert.deepEqual(r.json.accounts.map((x: any) => x.accountLogin), ['555111']);
+  });
+
+  await test('cookie-authenticated writes require the CSRF header', async () => {
+    const r = await fetch(base + `/api/accounts/${aliceAcc}/sync-now`, { method: 'POST', headers: { cookie: alice.cookie, 'Content-Type': 'application/json' }, body: '{}' });
+    assert.equal(r.status, 403);
+  });
+
+  // ---- credential vault ----------------------------------------------------------------------------------
+  await test('passwords are encrypted at rest and bound to store+account+type', async () => {
+    const store = (alice.cookie.split('=')[1]).split('.')[0];
+    const db = node.openStore(store);
+    const row = db.prepare('SELECT * FROM mt5_credentials WHERE account_id = ?').get(aliceAcc) as any;
+    assert.ok(row.ciphertext.startsWith('v2$'));
+    assert.equal(row.ciphertext.includes('alice-investor-pw'), false);
+    assert.equal(openSecret(row.ciphertext, credentialAad(store, aliceAcc, 'investor')), 'alice-investor-pw');
+    assert.throws(() => openSecret(row.ciphertext, credentialAad(store, 'other_acc', 'investor')));
+    assert.throws(() => openSecret(row.ciphertext, credentialAad('u_other', aliceAcc, 'investor')));
+    assert.throws(() => openSecret(row.ciphertext, credentialAad(store, aliceAcc, 'master')));
+    assert.throws(() => openSecret(row.ciphertext, credentialAad(store, aliceAcc, 'investor'), 'a-different-master-key-0123456789abcdef'));
+    // The master key is not in any database file.
+    for (const f of [path.join(dataDir, 'registry.sqlite'), path.join(dataDir, 'users', `${store}.sqlite`)]) {
+      assert.equal(fs.readFileSync(f).includes(process.env.CREDENTIAL_ENCRYPTION_KEY!), false);
+    }
+    assert.equal(sealSecret('x', 'a|b|c') === sealSecret('x', 'a|b|c'), false); // random IV
+  });
+
+  await test('Master password requires explicit consent and records it', async () => {
+    const noConsent = await alice.call('POST', '/api/accounts/connect', { accountLogin: '700001', brokerServer: 'Pepperstone-Live', password: 'master-pw', passwordType: 'master', mode: 'stored' });
+    assert.equal(noConsent.status, 400);
+    assert.match(noConsent.json.error, /consent/i);
+    assert.equal((await alice.call('GET', '/api/bootstrap')).json.accounts.length, 1); // nothing half-created
+    const ok = await alice.call('POST', '/api/accounts/connect', { accountLogin: '700001', brokerServer: 'Pepperstone-Live', password: 'master-pw', passwordType: 'master', mode: 'stored', masterConsent: true });
+    assert.equal(ok.status, 201);
+    const acc = ok.json.accounts.find((a: any) => a.accountLogin === '700001');
+    assert.equal(acc.passwordType, 'master'); assert.ok(acc.masterConsentAt);
+  });
+
+  await test('input validation: login digits, server charset, duplicate account', async () => {
+    assert.equal((await alice.call('POST', '/api/accounts/connect', { accountLogin: 'abc', brokerServer: 'X-Server', password: 'p' })).status, 400);
+    assert.equal((await alice.call('POST', '/api/accounts/connect', { accountLogin: '123456', brokerServer: '<script>', password: 'p' })).status, 400);
+    assert.equal((await alice.call('POST', '/api/accounts/connect', { accountLogin: '20769233', brokerServer: 'fundingpips-sim1', password: 'p' })).status, 409);
+  });
+
+  // ---- sync worker ---------------------------------------------------------------------------------------
+  await test('worker API needs the worker token; users cannot call it', async () => {
+    assert.equal((await worker('POST', '/api/worker/claim', {}, 'wrong-token')).status, 401);
+    assert.equal((await alice.call('POST', '/api/worker/claim', {})).status, 401);
+  });
+
+  let jobs: any[] = [];
+  await test('claim returns decrypted jobs for every due account across users, leased exactly once', async () => {
+    const r = await worker('POST', '/api/worker/claim', { max: 20 });
+    assert.equal(r.status, 200);
+    jobs = r.json.jobs;
+    assert.equal(jobs.length, 3);
+    const a = jobs.find((j) => j.accountId === aliceAcc);
+    assert.equal(a.password, 'alice-investor-pw'); assert.equal(a.sessionPolicy, 'investor_only'); assert.equal(a.login, '20769233');
+    assert.equal(jobs.find((j) => j.login === '700001').sessionPolicy, 'allow_trading_session');
+    assert.equal((await worker('POST', '/api/worker/claim', { max: 20 })).json.jobs.length, 0); // leased
+  });
+
+  await test("one account's failure does not affect another; errors are explained, not generic", async () => {
+    const bobJob = jobs.find((j) => j.accountId === bobAcc);
+    const aliceJob = jobs.find((j) => j.accountId === aliceAcc);
+    const fail = await worker('POST', '/api/worker/report', { storeName: aliceJob.storeName, accountId: aliceAcc, ok: false, mt5Code: -6, terminalLog: 'authorization failed (Invalid account)', detail: 'x\u0000y' });
+    assert.equal(fail.status, 200);
+    const ing = await worker('POST', `/api/worker/ingest/${bobJob.storeName}/${bobAcc}`, batchFor('555111'));
+    assert.equal(ing.status, 200, JSON.stringify(ing.json));
+    assert.equal((await worker('POST', '/api/worker/report', { storeName: bobJob.storeName, accountId: bobAcc, ok: true })).status, 200);
+    const a = (await alice.call('GET', '/api/bootstrap')).json.accounts.find((x: any) => x.id === aliceAcc);
+    const b = (await bob.call('GET', '/api/bootstrap')).json;
+    assert.equal(a.syncState, 'failed'); assert.equal(a.syncErrorCode, 'invalid_credentials'); assert.match(a.syncNotice, /refused|rejected/i);
+    assert.equal(b.accounts[0].syncState, 'connected'); assert.equal(b.deals.length, 2);
+    assert.equal((await alice.call('GET', '/api/bootstrap')).json.deals.length, 0); // Bob's trades never reach Alice
+    assert.equal(registryOps.queueCount(node.registry, new Date(Date.now() + 86400000 * 2).toISOString()).total >= 2, true);
+    // needs-user-action errors pause retries until the user reconnects
+    const due = node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(aliceAcc);
+    assert.equal(due, undefined);
+  });
+
+  await test('worker ingest rejects data from the wrong MT5 login (nothing imported)', async () => {
+    const aliceJob = jobs.find((j) => j.accountId === aliceAcc);
+    const r = await worker('POST', `/api/worker/ingest/${aliceJob.storeName}/${aliceAcc}`, batchFor('999999', 'FundingPips-SIM1'));
+    assert.equal(r.status, 409);
+    // a trading-enabled session is rejected for an Investor-password account...
+    const t = await worker('POST', `/api/worker/ingest/${aliceJob.storeName}/${aliceAcc}`, batchFor('20769233', 'FundingPips-SIM1', true));
+    assert.equal(t.status, 403);
+    // ...but accepted for a consented Master-password account.
+    const mj = jobs.find((x) => x.login === '700001');
+    const m = await worker('POST', `/api/worker/ingest/${mj.storeName}/${mj.accountId}`, batchFor('700001', 'Pepperstone-Live', true));
+    assert.equal(m.status, 200, JSON.stringify(m.json));
+    assert.equal((await alice.call('GET', '/api/bootstrap')).json.deals.filter((d: any) => d.accountId === aliceAcc).length, 0);
+  });
+
+  await test('a password labelled Investor that can trade is refused and deleted', async () => {
+    const j = jobs.find((x) => x.login === '700001');
+    // simulate: the user chose investor but the worker saw trade rights -> trade_session_refused
+    const c = await alice.call('POST', '/api/accounts/connect', { accountLogin: '800002', brokerServer: 'Pepperstone-Live', password: 'actually-master', passwordType: 'investor' });
+    const id = c.json.accountId;
+    await worker('POST', '/api/worker/report', { storeName: j.storeName, accountId: id, ok: false, errorCode: 'trade_session_refused' });
+    const store = node.openStore(j.storeName);
+    assert.equal(store.prepare('SELECT 1 FROM mt5_credentials WHERE account_id = ?').get(id), undefined);
+    const acc = (await alice.call('GET', '/api/bootstrap')).json.accounts.find((x: any) => x.id === id);
+    assert.equal(acc.syncErrorCode, 'trade_session_refused'); assert.equal(acc.hasCredentials, false);
+  });
+
+  await test('"import once" deletes the password after the first successful import', async () => {
+    const c = await bob.call('POST', '/api/accounts/connect', { accountLogin: '555222', brokerServer: 'Pepperstone-Demo', password: 'one-time-pw', passwordType: 'investor', mode: 'once' });
+    const id = c.json.accountId;
+    const claim = (await worker('POST', '/api/worker/claim', {})).json.jobs.find((x: any) => x.accountId === id);
+    assert.equal(claim.mode, 'once'); assert.equal(claim.password, 'one-time-pw');
+    await worker('POST', '/api/worker/report', { storeName: claim.storeName, accountId: id, ok: true });
+    const store = node.openStore(claim.storeName);
+    assert.equal(store.prepare('SELECT 1 FROM mt5_credentials WHERE account_id = ?').get(id), undefined);
+    assert.equal(registryOps.queueCount(node.registry, '9999').total >= 0, true);
+    assert.equal(node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(id), undefined);
+  });
+
+  await test('disconnect deletes the stored password immediately but keeps history', async () => {
+    const r = await bob.call('DELETE', `/api/accounts/${bobAcc}/credentials`);
+    assert.equal(r.status, 200);
+    const acc = r.json.accounts.find((x: any) => x.id === bobAcc);
+    assert.equal(acc.hasCredentials, false); assert.equal(acc.syncState, 'disconnected');
+    assert.equal(r.json.deals.length, 2);
+    assert.equal(node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(bobAcc), undefined);
+    assert.equal((await bob.call('POST', `/api/accounts/${bobAcc}/sync-now`)).status, 409);
+  });
+
+  await test('reconnect re-queues a failed account', async () => {
+    const r = await alice.call('POST', `/api/accounts/${aliceAcc}/credentials`, { password: 'new-investor-pw', passwordType: 'investor' });
+    assert.equal(r.status, 200);
+    const acc = r.json.accounts.find((x: any) => x.id === aliceAcc);
+    assert.equal(acc.syncState, 'verifying'); assert.equal(acc.syncErrorCode, null);
+    assert.ok(node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(aliceAcc));
+  });
+
+  // ---- account lifecycle ---------------------------------------------------------------------------------
+  await test('logout ends the session; recovery code resets the password and ends all sessions', async () => {
+    const carol = new Client('carol');
+    const reg = await carol.call('POST', '/api/auth/register', { email: 'carol@x.io', password: PW + 'c', displayName: 'Carol' });
+    const code = reg.json.recoveryCode;
+    const oldCookie = carol.cookie;
+    assert.equal((await carol.call('POST', '/api/auth/logout')).status, 200);
+    assert.equal((await fetch(base + '/api/bootstrap', { headers: { cookie: oldCookie } })).status, 401);
+    const bad = await carol.call('POST', '/api/auth/recover', { email: 'carol@x.io', recoveryCode: 'AAAA-AAAA-AAAA-AAAA', newPassword: 'brand-new-password' });
+    assert.equal(bad.status, 401);
+    const good = await carol.call('POST', '/api/auth/recover', { email: 'carol@x.io', recoveryCode: code, newPassword: 'brand-new-password' });
+    assert.equal(good.status, 200); assert.notEqual(good.json.recoveryCode, code);
+    assert.equal((await carol.call('POST', '/api/auth/login', { email: 'carol@x.io', password: PW + 'c' })).status, 401);
+    assert.equal((await carol.call('POST', '/api/auth/login', { email: 'carol@x.io', password: 'brand-new-password' })).status, 200);
+  });
+
+  await test('deleting an account erases the user store, credentials and registry entries', async () => {
+    const dave = new Client('dave');
+    await dave.call('POST', '/api/auth/register', { email: 'dave@x.io', password: PW + 'd', displayName: 'Dave' });
+    const c = await dave.call('POST', '/api/accounts/connect', { accountLogin: '424242', brokerServer: 'FundingPips-SIM1', password: 'dave-pw', passwordType: 'investor' });
+    const store = dave.cookie.split('=')[1].split('.')[0];
+    assert.equal((await dave.call('POST', '/api/auth/delete-account', { password: 'wrong-password!' })).status, 403);
+    assert.equal((await dave.call('POST', '/api/auth/delete-account', { password: PW + 'd' })).status, 200);
+    assert.equal(fs.existsSync(path.join(dataDir, 'users', `${store}.sqlite`)), false);
+    assert.equal(node.registry.prepare('SELECT 1 FROM users WHERE store_name = ?').get(store), undefined);
+    assert.equal(node.registry.prepare('SELECT 1 FROM sync_queue WHERE store_name = ?').get(store), undefined);
+    assert.equal((await new Client('d2').call('POST', '/api/auth/login', { email: 'dave@x.io', password: PW + 'd' })).status, 401);
+    void c;
+  });
+
+  // ---- pure helpers --------------------------------------------------------------------------------------
+  await test('error classification separates causes using terminal log text', () => {
+    assert.equal(classifyMt5Failure({ terminalLog: "authorization on FundingPips-SIM1 failed (Invalid account)" }), 'invalid_credentials');
+    assert.equal(classifyMt5Failure({ terminalLog: 'network: no connection to server' }), 'no_connection');
+    assert.equal(classifyMt5Failure({ mt5Code: -10005 }), 'ipc_timeout');
+    assert.equal(classifyMt5Failure({ terminalLog: 'Account is disabled' }), 'account_disabled');
+    assert.equal(classifyMt5Failure({}), 'unknown');
+    assert.equal(describeSyncError('invalid_credentials').needsUserAction, true);
+    assert.equal(describeSyncError('ipc_timeout').retryable, true);
+  });
+
+  await test('server detection matches known firms and never claims certainty for unknown servers', () => {
+    assert.equal(detectServer('FundingPips-SIM1').confidence, 'exact');
+    assert.equal(detectServer('FundedNext-Server 2').profile?.firm, 'FundedNext');
+    const unknown = detectServer('SomeBroker-Live7');
+    assert.equal(unknown.profile, null); assert.match(unknown.guidance.join(' '), /connection test/i);
+    assert.ok(searchServers('fund').length >= 2);
+  });
+
+  server.close();
+  console.log(`${passed} multi-user tests passed`);
+  fs.rmSync(dataDir, { recursive: true, force: true });
+  process.exit(0);
+})().catch((e) => { console.error('FAIL', e); server.close(); process.exit(1); });

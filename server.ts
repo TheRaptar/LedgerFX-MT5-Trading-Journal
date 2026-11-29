@@ -6,6 +6,7 @@ import { createServer as createViteServer } from 'vite';
 import { getDb } from './server/db.ts';
 import { useNodeDatabase } from './server/dbNode.ts';
 import { registerRoutes, securityHeaders } from './server/routes.ts';
+import { configFromEnv, createNodeHost, expressMultiUser } from './server/hostNode.ts';
 import type { AppLike } from './server/web.ts';
 
 // Node entry point for local development / self-hosting. The Cloudflare deployment uses worker/index.ts
@@ -19,8 +20,17 @@ async function startServer(): Promise<void> {
   app.use((req, res, next) => securityHeaders(req as never, res as never, next));
   app.use(express.json({ limit: '25mb' }));
 
-  useNodeDatabase();
-  getDb(); // initialise on boot
+  const dataDir = path.resolve(process.cwd(), 'data');
+  if (process.env.LEDGERFX_MULTIUSER === '1') {
+    // Hosted multi-user mode: registry + one private database per user (see docs/ARCHITECTURE_MULTIUSER.md).
+    if ((process.env.CREDENTIAL_ENCRYPTION_KEY ?? '').length < 32) throw new Error('CREDENTIAL_ENCRYPTION_KEY (32+ chars) is required in multi-user mode.');
+    const node = createNodeHost({ dataDir, legacyFile: path.join(dataDir, 'ledgerfx.sqlite') });
+    node.rebuildQueue();
+    app.use('/api', expressMultiUser(node.host, configFromEnv(), node.openStore));
+  } else {
+    useNodeDatabase();
+    getDb(); // initialise on boot
+  }
 
   registerRoutes(app as unknown as AppLike);
 
