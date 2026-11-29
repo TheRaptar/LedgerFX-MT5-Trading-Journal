@@ -25,6 +25,8 @@ import {
   formatTimestampWithServer,
 } from '../shared/timeUtils.ts';
 import { api } from '../lib/api.ts';
+import { ConnectMt5Wizard } from '../components/ConnectMt5Wizard.tsx';
+import { ManagedAccountPanel } from '../components/ManagedAccountPanel.tsx';
 
 interface AccountsViewProps {
   accounts: MT5Account[];
@@ -40,6 +42,9 @@ interface AccountsViewProps {
   syncingAccountId: string | null;
   initialOpenLinkForm?: boolean;
   onConsumeInitialOpenLinkForm?: () => void;
+  /** Multi-user server: accounts are connected with a stored (encrypted) password and synced automatically. */
+  managedConnect?: boolean;
+  masterConsent?: { version: string; text: string };
 }
 
 const PYTHON_BRIDGE_SNIPPET = `# Read-only local MetaTrader 5 Bridge (Python 3.10+)
@@ -111,7 +116,10 @@ export function AccountsView({
   syncingAccountId,
   initialOpenLinkForm,
   onConsumeInitialOpenLinkForm,
+  managedConnect,
+  masterConsent,
 }: AccountsViewProps) {
+  const [showConnect, setShowConnect] = useState(false);
   const [showLinkForm, setShowLinkForm] = useState(Boolean(initialOpenLinkForm));
   const [friendlyName, setFriendlyName] = useState('');
   const [accountLogin, setAccountLogin] = useState('');
@@ -298,18 +306,42 @@ export function AccountsView({
             Read-only broker connections · AES-256-GCM encrypted credentials · Zero order execution capability
           </p>
         </div>
-        <button
-          type="button"
-          onClick={() => {
-            setShowLinkForm((v) => !v);
-            setFormError(null);
-          }}
-          className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white whitespace-nowrap shrink-0"
-        >
-          <Plus className="w-4 h-4" aria-hidden="true" />
-          Link MT5 Account
-        </button>
+        <div className="flex flex-wrap gap-2">
+          {managedConnect && (
+            <button
+              type="button"
+              onClick={() => setShowConnect((v) => !v)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white whitespace-nowrap shrink-0"
+            >
+              <Plus className="w-4 h-4" aria-hidden="true" />
+              Connect MT5 account
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setShowLinkForm((v) => !v);
+              setFormError(null);
+            }}
+            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${managedConnect ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800' : 'bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white'}`}
+          >
+            <Plus className="w-4 h-4" aria-hidden="true" />
+            {managedConnect ? 'Add for CSV or collector' : 'Link MT5 Account'}
+          </button>
+        </div>
       </div>
+
+      {showConnect && (
+        <ConnectMt5Wizard
+          masterConsent={masterConsent}
+          onClose={() => setShowConnect(false)}
+          onConnected={(payload) => {
+            onRefreshBootstrap(payload);
+            setShowConnect(false);
+            setFormSuccess('Account added. LedgerFX is verifying the login and will import your history in a few minutes.');
+          }}
+        />
+      )}
 
       {formSuccess && (
         <div
@@ -559,7 +591,7 @@ export function AccountsView({
               No MT5 accounts linked yet
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-              Link your live or demo MetaTrader 5 account using its login number and server name, then import its real history with the read-only collector or a CSV export.
+              {managedConnect ? 'Connect a live, funded or demo MetaTrader 5 account with its login, server and Investor password. LedgerFX imports your history and keeps it up to date. You can also import a CSV export.' : 'Link your live or demo MetaTrader 5 account using its login number and server name, then import its real history with the read-only collector or a CSV export.'}
             </p>
             {!showLinkForm && (
               <button
@@ -624,7 +656,7 @@ export function AccountsView({
                             : 'Generate Collector Token'}
                       </button>
                     )}
-                    {acc.connectionType !== 'collector' && acc.connectionType !== 'csv_import' && (
+                    {acc.connectionType !== 'collector' && acc.connectionType !== 'csv_import' && acc.connectionType !== 'managed' && (
                       <>
                         <button
                           type="button"
@@ -679,6 +711,10 @@ export function AccountsView({
                     </button>
                   </div>
                 </div>
+
+                {acc.connectionType === 'managed' && (
+                  <ManagedAccountPanel account={acc} masterConsent={masterConsent} onPayload={onRefreshBootstrap} />
+                )}
 
                 {/* Account Financial Stats Row */}
                 <div className="grid grid-cols-2 sm:grid-cols-5 gap-4 pt-3 border-t border-slate-100 dark:border-slate-800 text-xs">
@@ -942,6 +978,7 @@ export function AccountsView({
       </div>
 
       {/* Self-Hosted Read-Only MT5 Python Bridge Reference */}
+      {!managedConnect && (
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-5 space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
@@ -965,6 +1002,7 @@ export function AccountsView({
           {PYTHON_BRIDGE_SNIPPET}
         </pre>
       </section>
+      )}
     </div>
   );
 }

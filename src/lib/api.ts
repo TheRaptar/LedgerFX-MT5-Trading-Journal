@@ -32,11 +32,14 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   if (inMemoryToken) {
     headers.set('Authorization', `Bearer ${inMemoryToken}`);
   }
+  // Multi-user mode authenticates with an HttpOnly cookie; this header is the CSRF guard it requires on writes.
+  headers.set('x-ledgerfx-csrf', '1');
 
   const res = await fetch(url, { ...init, headers });
   const data = await res.json().catch(() => ({}));
 
-  if (res.status === 401 && url !== '/api/auth/login' && url !== '/api/auth/status') {
+  const authPaths = ['/api/auth/login', '/api/auth/status', '/api/auth/register', '/api/auth/recover'];
+  if (res.status === 401 && !authPaths.includes(url)) {
     inMemoryToken = null;
     if (onUnauthorizedHandler) onUnauthorizedHandler();
   }
@@ -57,6 +60,34 @@ export interface AuthStatusResponse {
   envProtected: boolean;
   authenticated: boolean;
   sessionTimeoutMinutes: number;
+  /** Present when the server runs in multi-user mode (email + password accounts, cookie sessions). */
+  multiUser?: boolean;
+  user?: { email: string; displayName: string } | null;
+  registrationOpen?: boolean;
+  turnstile?: boolean;
+  legacyJournalAvailable?: boolean;
+  masterConsent?: { version: string; text: string };
+}
+
+export type PasswordType = 'investor' | 'master';
+
+export interface ConnectBody {
+  accountLogin: string;
+  brokerServer: string;
+  friendlyName?: string;
+  brokerName?: string;
+  environment?: 'live' | 'demo';
+  password: string;
+  passwordType: PasswordType;
+  mode: 'stored' | 'once';
+  masterConsent?: boolean;
+}
+
+export interface ServerDetection {
+  firm: string | null;
+  kind: string | null;
+  confidence: 'exact' | 'prefix' | 'none';
+  guidance: string;
 }
 
 export const api = {
@@ -72,6 +103,50 @@ export const api = {
       body: JSON.stringify({ password }),
     }),
   logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
+  // ---- multi-user accounts ----
+  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string }) =>
+    apiRequest<{ user: { email: string; displayName: string }; recoveryCode?: string; claimedExistingJournal: boolean }>(
+      '/api/auth/register',
+      { method: 'POST', body: JSON.stringify(body) },
+    ),
+  loginWithEmail: (email: string, password: string) =>
+    apiRequest<{ user: { email: string; displayName: string } }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    }),
+  recover: (body: { email: string; recoveryCode: string; newPassword: string }) =>
+    apiRequest<{ recoveryCode: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify(body) }),
+  changePassword: (currentPassword: string, newPassword: string) =>
+    apiRequest<{ ok: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({ currentPassword, newPassword }),
+    }),
+  deleteAccount: (password: string) =>
+    apiRequest<{ ok: boolean }>('/api/auth/delete-account', { method: 'POST', body: JSON.stringify({ password }) }),
+
+  // ---- managed MT5 connection ----
+  detectServer: (server: string) =>
+    apiRequest<ServerDetection>('/api/server-detect', { method: 'POST', body: JSON.stringify({ server }) }),
+  connectAccount: (body: ConnectBody) =>
+    apiRequest<BootstrapPayload & { accountId: string }>('/api/accounts/connect', {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  saveCredentials: (id: string, body: Omit<ConnectBody, 'accountLogin' | 'brokerServer'>) =>
+    apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/credentials`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  disconnectAccount: (id: string) =>
+    apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/credentials`, { method: 'DELETE' }),
+  syncNow: (id: string) =>
+    apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/sync-now`, { method: 'POST' }),
+  setSyncInterval: (id: string, minutes: number) =>
+    apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/sync-interval`, {
+      method: 'PATCH',
+      body: JSON.stringify({ minutes }),
+    }),
 
   bootstrap: () => apiRequest<BootstrapPayload>('/api/bootstrap'),
 

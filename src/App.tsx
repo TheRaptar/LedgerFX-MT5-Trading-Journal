@@ -193,15 +193,20 @@ export default function App() {
     }
   }, [isUnlocked, data, loadBootstrap]);
 
+  // While a managed account is being verified or synced, check every 15 seconds so the status updates itself.
+  const hasPendingManagedSync = Boolean(
+    data?.accounts.some((a) => a.connectionType === 'managed' && (a.syncState === 'verifying' || a.syncState === 'syncing')),
+  );
+
   // Collector pushes arrive on the server while the page is open: pick them up quietly every 2 minutes.
   useEffect(() => {
     if (!isUnlocked) return;
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
       api.bootstrap().then(setData).catch(() => undefined);
-    }, 120_000);
+    }, hasPendingManagedSync ? 15_000 : 120_000);
     return () => window.clearInterval(id);
-  }, [isUnlocked, syncingAll, syncingAccountId]);
+  }, [isUnlocked, syncingAll, syncingAccountId, hasPendingManagedSync]);
 
   // Reconstruct all closed trades from raw MT5 deals grouped by Position ID
   const { closedTrades: allClosedTrades } = useMemo(() => {
@@ -484,6 +489,7 @@ export default function App() {
         status={authStatus}
         onAuthenticated={() => {
           setIsUnlocked(true);
+          void api.getAuthStatus().then(setAuthStatus).catch(() => undefined);
           loadBootstrap();
         }}
       />
@@ -579,7 +585,7 @@ export default function App() {
             className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md whitespace-nowrap"
           >
             <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>Lock Vault</span>
+            <span>{authStatus?.multiUser ? 'Sign out' : 'Lock Vault'}</span>
           </button>
         </div>
       </aside>
@@ -635,7 +641,7 @@ export default function App() {
                 className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
               >
                 <LogOut className="w-4 h-4" />
-                <span>Lock Vault</span>
+                <span>{authStatus?.multiUser ? 'Sign out' : 'Lock Vault'}</span>
               </button>
             </div>
           </aside>
@@ -660,7 +666,7 @@ export default function App() {
                 LedgerFX
               </span>
               <span className="lg:hidden" aria-hidden="true">/</span>
-              <span className="hidden lg:inline">Personal MT5 Journal</span>
+              <span className="hidden lg:inline">{authStatus?.user?.displayName ? `${authStatus.user.displayName}'s journal` : 'Personal MT5 Journal'}</span>
               <span className="hidden lg:inline" aria-hidden="true">/</span>
               <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
                 {activeNavLabel}
@@ -784,6 +790,8 @@ export default function App() {
                   syncingAccountId={syncingAccountId}
                   initialOpenLinkForm={openLinkFormOnAccounts}
                   onConsumeInitialOpenLinkForm={() => setOpenLinkFormOnAccounts(false)}
+                  managedConnect={Boolean(authStatus?.multiUser)}
+                  masterConsent={authStatus?.masterConsent}
                 />
               )}
 
