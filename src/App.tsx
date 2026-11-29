@@ -888,6 +888,13 @@ export default function App() {
                   auditLogs={data.auditLogs}
                   onSaveSettings={handleSaveSettings}
                   onRefreshBootstrap={handleRefreshBootstrap}
+                  user={authStatus?.multiUser ? authStatus.user : null}
+                  onSignedOut={() => {
+                    setAuthToken(null);
+                    setIsUnlocked(false);
+                    setData(null);
+                    checkAuth();
+                  }}
                 />
               )}
             </Suspense>

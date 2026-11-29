@@ -3,12 +3,15 @@ import { Save, Shield, Trash2 } from 'lucide-react';
 import type { AuditLogEntry, UserSettings } from '../shared/types.ts';
 import { AVAILABLE_TIMEZONES } from '../shared/timeUtils.ts';
 import { api } from '../lib/api.ts';
+import { AccountSecurityCard } from '../components/AccountSecurityCard.tsx';
 
 interface SettingsViewProps {
   settings: UserSettings;
   auditLogs: AuditLogEntry[];
   onSaveSettings: (next: Partial<UserSettings>) => Promise<void>;
   onRefreshBootstrap: (payload?: unknown) => void;
+  user?: { email: string; displayName: string } | null;
+  onSignedOut?: () => void;
 }
 
 export function SettingsView({
@@ -16,6 +19,8 @@ export function SettingsView({
   auditLogs,
   onSaveSettings,
   onRefreshBootstrap,
+  user,
+  onSignedOut,
 }: SettingsViewProps) {
   const [draft, setDraft] = useState<UserSettings>(settings);
   const [saving, setSaving] = useState(false);
@@ -70,6 +75,8 @@ export function SettingsView({
           Configure time zones, British English date/currency formats, trading sessions, risk defaults, accessibility, and GDPR controls
         </p>
       </div>
+
+      {user && onSignedOut && <AccountSecurityCard user={user} onSignedOut={onSignedOut} />}
 
       <form onSubmit={handleSubmit} className="space-y-6">
         {/* Time Zone, Locale & Currency */}
