@@ -18,6 +18,9 @@ import { registerRoutes, securityHeaders } from '../server/routes.ts';
 import type { AppLike } from '../server/web.ts';
 import { credentialAad, openSecret, sealSecret } from '../server/vault.ts';
 import { registryOps } from '../server/registry.ts';
+import { createGateway } from '../server/gateway.ts';
+import { openDatabase } from '../server/dbNode.ts';
+import { hashPassword } from '../server/crypto.ts';
 import { classifyMt5Failure, describeSyncError } from '../src/shared/mt5Errors.ts';
 import { detectServer, searchServers } from '../src/shared/mt5Servers.ts';
 
@@ -332,6 +335,32 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     const unknown = detectServer('SomeBroker-Live7');
     assert.equal(unknown.profile, null); assert.match(unknown.guidance.join(' '), /connection test/i);
     assert.ok(searchServers('fund').length >= 2);
+  });
+
+  await test('the original single-owner journal can be claimed once, with its data kept and collector URLs still working', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lfx-legacy-'));
+    const legacyFile = path.join(dir, 'ledgerfx.sqlite');
+    const ldb = openDatabase(legacyFile);
+    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_password_hash', ?)").run(hashPassword('old-vault-pass'));
+    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('marker', 'kept')").run();
+    (ldb as unknown as { close(): void }).close();
+    const lnode = createNodeHost({ dataDir: dir, legacyFile });
+    const gw = createGateway(lnode.host, { sessionSecret: process.env.SESSION_SIGNING_SECRET! });
+    const req = (body: unknown) => ({ method: 'POST', path: '/api/auth/register', headers: {}, body, ip: '1.1.1.1', secure: true });
+    const wrong = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'nope' }));
+    assert.equal(wrong!.status, 401);
+    const right = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'old-vault-pass' }));
+    assert.equal(right!.status, 201, JSON.stringify(right!.body));
+    assert.equal((right!.body as any).claimedExistingJournal, true);
+    const store = lnode.openStore('primary');
+    assert.equal((store.prepare("SELECT value FROM app_meta WHERE key = 'marker'").get() as any).value, 'kept');
+    assert.equal(store.prepare("SELECT 1 FROM app_meta WHERE key = 'owner_password_hash'").get(), undefined);
+    const again = await gw.handle(req({ email: 'other@x.io', password: PW, displayName: 'O2', vaultPassword: 'old-vault-pass' }));
+    assert.equal(again!.status, 400);
+    const route = gw.route({ method: 'POST', path: '/api/ingest/acc_123', headers: { authorization: 'Bearer tok' }, body: {}, secure: true });
+    assert.ok('storeName' in route && route.storeName === 'primary' && route.path === '/api/ingest/acc_123');
+    lnode.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   server.close();

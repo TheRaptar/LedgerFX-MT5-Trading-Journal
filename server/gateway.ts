@@ -23,8 +23,10 @@ export interface GatewayHost {
   user(storeName: string, op: UserOpName, ...args: any[]): Promise<any>;
   /** Best effort: ask the sync worker to run now (e.g. GitHub workflow_dispatch). */
   wakeWorker?(): Promise<void>;
-  /** Store holding the original single-owner journal, if one exists and can still be adopted. */
+  /** Store that holds the original single-owner journal (also where old collector URLs without a store keep pointing). */
   legacyStoreName: string | null;
+  /** True while that journal has not yet been claimed by a user account. */
+  legacyAdoptable(): Promise<boolean>;
   /** Called when a user deletes their account so the host can drop the physical store. */
   dropStore?(storeName: string): Promise<void>;
 }
@@ -142,15 +144,17 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     registerLimiter.fail(ipKey);
 
     const claimLegacy = typeof b.vaultPassword === 'string' && b.vaultPassword.length > 0;
+    if (claimLegacy && !(host.legacyStoreName && (await host.legacyAdoptable()))) {
+      return json(400, { error: 'There is no earlier journal waiting to be claimed.' });
+    }
     const userId = crypto.randomUUID();
-    const storeName = claimLegacy && host.legacyStoreName ? host.legacyStoreName : `u_${userId.replace(/-/g, '')}`;
+    const storeName = claimLegacy ? host.legacyStoreName! : `u_${userId.replace(/-/g, '')}`;
     if (!(await host.registry('reserveEmail', email, userId, storeName))) {
       return json(409, { error: 'An account with this email already exists. Sign in instead.' });
     }
     try {
       let recoveryCode: string | undefined;
       if (claimLegacy) {
-        if (!host.legacyStoreName) throw Object.assign(new Error('No earlier journal exists to claim.'), { http: 400 });
         const r = await host.user(storeName, 'adoptLegacy', { userId, email, displayName, password }, b.vaultPassword);
         if (!r) throw Object.assign(new Error('That is not the original journal password.'), { http: 401 });
         recoveryCode = r.recoveryCode;
@@ -270,7 +274,7 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           return json(200, {
             multiUser: true, initialized: true, authenticated: Boolean(user), user,
             registrationOpen: cfg.registrationOpen !== false, turnstile: Boolean(cfg.turnstileSecret),
-            legacyJournalAvailable: Boolean(host.legacyStoreName),
+            legacyJournalAvailable: await host.legacyAdoptable(),
             masterConsent: { version: MASTER_CONSENT_VERSION, text: MASTER_CONSENT_TEXT },
           });
         }
@@ -309,12 +313,6 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
         return json(404, { error: 'Not found.' });
       }
 
-      if (segs[1] === 'servers' && req.method === 'GET') {
-        if (!cookie) return json(401, { error: 'Authentication required.' });
-        const name = String((req.headers['x-query'] ?? '') as string);
-        void name;
-        return null; // served by the data API (needs query string); see routes.ts
-      }
       return null;
     },
 

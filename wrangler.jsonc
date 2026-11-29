@@ -11,9 +11,19 @@
     "run_worker_first": ["/api/*"]
   },
   "durable_objects": {
-    "bindings": [{ "name": "LEDGER", "class_name": "LedgerDO" }]
+    "bindings": [
+      { "name": "LEDGER", "class_name": "LedgerDO" },
+      { "name": "REGISTRY", "class_name": "RegistryDO" }
+    ]
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["LedgerDO"] }],
-  "vars": { "APP_URL": "https://currencyfied.com" },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LedgerDO"] },
+    { "tag": "v2", "new_sqlite_classes": ["RegistryDO"] }
+  ],
+  "vars": {
+    "APP_URL": "https://currencyfied.com",
+    "LEDGERFX_MULTIUSER": "1",
+    "LEDGERFX_LEGACY_STORE": "primary"
+  },
   "observability": { "enabled": true }
 }

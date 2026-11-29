@@ -29,6 +29,10 @@ export function getCredentialSecret(): string {
   if (process.env.CREDENTIAL_ENCRYPTION_KEY && process.env.CREDENTIAL_ENCRYPTION_KEY.trim().length >= 16) {
     return process.env.CREDENTIAL_ENCRYPTION_KEY.trim();
   }
+  if (process.env.LEDGERFX_MULTIUSER === '1') {
+    // Hosted mode never keeps an encryption key next to the data it protects.
+    throw new Error('CREDENTIAL_ENCRYPTION_KEY must be set as a secret in multi-user mode.');
+  }
   const db = getDb();
   const row = db.prepare('SELECT value FROM app_meta WHERE key = ?').get('cred_key_salt') as
     | { value: string }

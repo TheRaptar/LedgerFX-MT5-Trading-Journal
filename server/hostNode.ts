@@ -50,11 +50,7 @@ export function createNodeHost(opts: NodeHostOptions) {
     else registryOps.queueRemove(registry, store, accountId);
   });
 
-  const legacyAvailable = (): boolean => {
-    if (!opts.legacyFile || !fs.existsSync(opts.legacyFile)) return false;
-    const db = openStore('primary');
-    return !db.prepare('SELECT 1 FROM user_profile WHERE id = 1').get();
-  };
+  const legacyExists = () => Boolean(opts.legacyFile && fs.existsSync(opts.legacyFile));
 
   const host: GatewayHost = {
     async registry(op, ...args) {
@@ -66,7 +62,10 @@ export function createNodeHost(opts: NodeHostOptions) {
     },
     wakeWorker,
     get legacyStoreName() {
-      return legacyAvailable() ? 'primary' : null;
+      return legacyExists() ? 'primary' : null;
+    },
+    async legacyAdoptable() {
+      return legacyExists() && !openStore('primary').prepare('SELECT 1 FROM user_profile WHERE id = 1').get();
     },
     async dropStore(name) {
       const db = stores.get(name);

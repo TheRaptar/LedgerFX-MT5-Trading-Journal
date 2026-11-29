@@ -35,10 +35,13 @@ export interface QueueEntry { storeName: string; accountId: string; nextDueUtc: 
 
 export const registryOps = {
   reserveEmail(db: SyncDb, emailNorm: string, userId: string, storeName: string): boolean {
-    const r = db
-      .prepare('INSERT OR IGNORE INTO users (email_norm, user_id, store_name, created_at) VALUES (?, ?, ?, ?)')
-      .run(emailNorm, userId, storeName, new Date().toISOString());
-    return r.changes === 1;
+    // Check-then-insert is atomic here: both hosts run this synchronously with no await in between.
+    // (Do not rely on `changes`: Durable Objects report rowsWritten, which includes index writes.)
+    if (db.prepare('SELECT 1 FROM users WHERE email_norm = ? OR store_name = ?').get(emailNorm, storeName)) return false;
+    db.prepare('INSERT INTO users (email_norm, user_id, store_name, created_at) VALUES (?, ?, ?, ?)').run(
+      emailNorm, userId, storeName, new Date().toISOString(),
+    );
+    return true;
   },
   lookupEmail(db: SyncDb, emailNorm: string): { userId: string; storeName: string } | null {
     const row = db.prepare('SELECT user_id, store_name FROM users WHERE email_norm = ?').get(emailNorm) as any;
