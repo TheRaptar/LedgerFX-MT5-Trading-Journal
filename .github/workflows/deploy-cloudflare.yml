@@ -1,6 +1,8 @@
 # Deploys LedgerFX to Cloudflare Workers (free plan). Required GitHub repository secrets:
 #   CLOUDFLARE_API_TOKEN  (Cloudflare "Edit Cloudflare Workers" template token)
 #   OWNER_PASSCODE        (the password used to unlock LedgerFX; 12+ characters recommended)
+# Multi-user mode ALSO needs these Worker secrets set once with `wrangler secret put` BEFORE merging (not stored in Git):
+#   CREDENTIAL_ENCRYPTION_KEY, SESSION_SIGNING_SECRET, WORKER_TOKEN  (see docs/DEPLOYMENT.md)
 name: Deploy to Cloudflare
 
 on:
@@ -27,7 +29,10 @@ jobs:
           node-version: 22
       - run: npm install --legacy-peer-deps
       - run: npx tsc --noEmit && npx tsc -p worker
-      - run: npx tsx tests/ingest.test.ts && npx tsx tests/dateUtils.test.ts && npx tsx tests/insights.test.ts && npx tsx tests/propFirm.test.ts
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: npm test
       - run: npx vite build
       - uses: cloudflare/wrangler-action@v3
         with:

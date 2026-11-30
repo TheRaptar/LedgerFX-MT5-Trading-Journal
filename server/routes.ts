@@ -1011,7 +1011,7 @@ export function registerRoutes(app: AppLike): void {
   // ---- Trade screenshots: compressed in the browser, stored in the user's own database (no extra service, no cost) ----
   const SHOT_MAX_BYTES = 600 * 1024;
   const SHOT_MAX_PER_TRADE = 8;
-  const SHOT_MAX_TOTAL = 60 * 1024 * 1024;
+  const SHOT_MAX_TOTAL = 20 * 1024 * 1024;
   const shotMagic = (buf: Buffer, mime: string): boolean =>
     mime === 'image/png' ? buf.subarray(0, 4).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47]))
     : mime === 'image/jpeg' ? buf[0] === 0xff && buf[1] === 0xd8
@@ -1045,7 +1045,7 @@ export function registerRoutes(app: AppLike): void {
     const count = Number((db.prepare('SELECT COUNT(*) AS n FROM trade_screenshots WHERE account_id = ? AND position_id = ?').get(accountId, positionId) as { n: number }).n);
     if (count >= SHOT_MAX_PER_TRADE) { res.status(409).json({ error: `A trade can hold up to ${SHOT_MAX_PER_TRADE} screenshots.` }); return; }
     const total = Number((db.prepare('SELECT COALESCE(SUM(bytes),0) AS n FROM trade_screenshots').get() as { n: number }).n);
-    if (total + buf.length > SHOT_MAX_TOTAL) { res.status(409).json({ error: 'You reached the 60 MB screenshot allowance. Delete older screenshots to add more.' }); return; }
+    if (total + buf.length > SHOT_MAX_TOTAL) { res.status(409).json({ error: 'You reached the 20 MB screenshot allowance. Delete older screenshots to add more.' }); return; }
     const id = `shot_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const createdAt = new Date().toISOString();
     const caption = String(req.body?.caption ?? '').slice(0, 200);

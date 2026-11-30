@@ -1,0 +1,31 @@
+#cloud-config
+# Paste this into "Cloud-init script" when creating the Oracle instance (Ubuntu 22.04/24.04).
+# It installs Docker, opens ports 80/443 on the VM firewall, and prepares /opt/ledgerfx. It contains NO secrets.
+package_update: true
+packages: [docker.io, docker-compose-v2, git, age, curl, jq, unattended-upgrades]
+write_files:
+  - path: /etc/systemd/system/ledgerfx-update.service
+    content: |
+      [Unit]
+      Description=Pull reviewed LedgerFX release (main) and restart changed containers
+      [Service]
+      Type=oneshot
+      WorkingDirectory=/opt/ledgerfx
+      ExecStart=/opt/ledgerfx/deploy/oracle/update.sh
+  - path: /etc/systemd/system/ledgerfx-update.timer
+    content: |
+      [Unit]
+      Description=Check for a new reviewed LedgerFX release every 30 minutes
+      [Timer]
+      OnBootSec=5min
+      OnUnitActiveSec=30min
+      [Install]
+      WantedBy=timers.target
+runcmd:
+  - systemctl enable --now docker
+  # Ubuntu images on OCI ship iptables rules that reject 80/443; allow web traffic (the OCI security list also needs it).
+  - iptables -I INPUT 6 -m state --state NEW -p tcp --dport 80 -j ACCEPT
+  - iptables -I INPUT 6 -m state --state NEW -p tcp --dport 443 -j ACCEPT
+  - netfilter-persistent save || true
+  - mkdir -p /opt/ledgerfx
+  - fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab

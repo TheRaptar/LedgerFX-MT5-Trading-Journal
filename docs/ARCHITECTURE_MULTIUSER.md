@@ -1,3 +1,5 @@
+> **Status (implemented).** The decisions in this proposal were revised for a zero-cost constraint: Cloudflare Workers + per-user SQLite Durable Objects host the app; the GitHub Actions Windows runner is the MT5 sync worker; the Oracle Always Free VM provides encrypted backups and an optional standby. See `docs/DEPLOYMENT.md` for the as-built design and operating guide.
+
 # LedgerFX multi-user architecture proposal
 
 Status: proposal, no code changed. Written after reviewing the repo (single-vault app: one password, one

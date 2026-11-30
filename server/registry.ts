@@ -54,6 +54,19 @@ export const registryOps = {
     db.prepare('DELETE FROM users WHERE store_name = ?').run(storeName);
     db.prepare('DELETE FROM sync_queue WHERE store_name = ?').run(storeName);
   },
+  listUsers(db: SyncDb): Array<{ emailNorm: string; userId: string; storeName: string }> {
+    return (db.prepare('SELECT email_norm, user_id, store_name FROM users ORDER BY created_at').all() as any[]).map((r) => ({
+      emailNorm: String(r.email_norm), userId: String(r.user_id), storeName: String(r.store_name),
+    }));
+  },
+  /** Used by restore: makes sure the email points at this store. Existing identical rows are fine. */
+  restoreUser(db: SyncDb, emailNorm: string, userId: string, storeName: string): boolean {
+    const byEmail = db.prepare('SELECT store_name FROM users WHERE email_norm = ?').get(emailNorm) as any;
+    if (byEmail) return String(byEmail.store_name) === storeName;
+    if (db.prepare('SELECT 1 FROM users WHERE store_name = ? OR user_id = ?').get(storeName, userId)) return false;
+    db.prepare('INSERT INTO users (email_norm, user_id, store_name, created_at) VALUES (?, ?, ?, ?)').run(emailNorm, userId, storeName, new Date().toISOString());
+    return true;
+  },
   userCount(db: SyncDb): number {
     return Number((db.prepare('SELECT COUNT(*) AS n FROM users').get() as any).n);
   },

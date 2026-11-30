@@ -121,6 +121,7 @@ function getGateway(env: Env): { gateway: Gateway; host: GatewayHost } | { missi
         workerToken: typeof env.WORKER_TOKEN === 'string' && env.WORKER_TOKEN ? env.WORKER_TOKEN : undefined,
         turnstileSecret: typeof env.TURNSTILE_SECRET === 'string' && env.TURNSTILE_SECRET ? env.TURNSTILE_SECRET : undefined,
         registrationOpen: env.REGISTRATION_OPEN !== 'false',
+        registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR) || undefined,
       }),
     };
   }

@@ -36,6 +36,8 @@ export interface GatewayConfig {
   workerToken?: string;
   turnstileSecret?: string;
   registrationOpen?: boolean;
+  /** Sign-ups allowed per network address per hour (default 5). */
+  registerLimitPerHour?: number;
   fetchImpl?: typeof fetch;
 }
 
@@ -75,7 +77,7 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     throw new Error('SESSION_SIGNING_SECRET must be at least 32 characters (use `openssl rand -base64 48`).');
   }
   const loginLimiter = new Limiter(5, 15 * 60_000, 15 * 60_000);
-  const registerLimiter = new Limiter(5, 60 * 60_000, 60 * 60_000);
+  const registerLimiter = new Limiter(cfg.registerLimitPerHour ?? 5, 60 * 60_000, 60 * 60_000);
   const workerLimiter = new Limiter(8, 10 * 60_000, 15 * 60_000);
   const recoverLimiter = new Limiter(5, 60 * 60_000, 60 * 60_000);
   const doFetch = cfg.fetchImpl ?? fetch;
@@ -243,6 +245,28 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
       await applyQueue(b.storeName, b.accountId, r.queue);
       if (r.serverSuccess) await host.registry('noteServerSuccess', r.serverSuccess.server, r.serverSuccess.investor);
       return json(200, { ok: true });
+    }
+
+    // ---- operator backup / restore (used by the scheduled backup job; the dump contains encrypted credentials) ----
+    if (segs[2] === 'backup') {
+      if (req.method === 'GET' && segs[3] === 'users' && segs.length === 4) return json(200, { users: await host.registry('listUsers') });
+      if (req.method === 'GET' && segs[3] === 'export' && segs.length === 5 && STORE_RE.test(segs[4])) {
+        return json(200, await host.user(segs[4], 'exportAll'));
+      }
+      if (req.method === 'POST' && segs[3] === 'import' && segs.length === 5 && STORE_RE.test(segs[4])) {
+        const b = req.body ?? {};
+        const email = normaliseEmail(b.email);
+        if (!email || typeof b.userId !== 'string' || !b.dump) return json(400, { error: 'email, userId and dump are required.' });
+        if (!(await host.registry('restoreUser', email, b.userId, segs[4]))) return json(409, { error: 'That email or store already belongs to someone else.' });
+        try {
+          const due: Array<{ accountId: string; nextDueUtc: string }> = await host.user(segs[4], 'importAll', b.dump);
+          for (const d of due) await host.registry('queueUpsert', segs[4], d.accountId, d.nextDueUtc);
+          return json(200, { ok: true, accountsQueued: due.length });
+        } catch (err) {
+          return json(400, { error: err instanceof Error ? err.message : 'Restore failed.' });
+        }
+      }
+      return json(404, { error: 'Not found.' });
     }
 
     if (req.method === 'GET' && segs[2] === 'status' && segs.length === 3) {

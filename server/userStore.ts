@@ -55,6 +55,12 @@ function writeProfile(db: SyncDb, input: NewUserInput): string {
   return recoveryCode;
 }
 
+/** Everything a user owns, except live login sessions. Order matters little: no foreign keys are enforced on restore. */
+export const BACKUP_TABLES = [
+  'app_meta', 'user_profile', 'mt5_accounts', 'mt5_credentials', 'mt5_deals', 'mt5_open_positions', 'balance_operations',
+  'trade_journals', 'daily_journals', 'periodic_reviews', 'calendar_events', 'audit_logs', 'trade_screenshots',
+] as const;
+
 export const userOps = {
   profileInfo(db: SyncDb, _ctx: UserCtx) {
     const p = db.prepare('SELECT user_id, email, display_name, created_at FROM user_profile WHERE id = 1').get() as any;
@@ -126,12 +132,38 @@ export const userOps = {
   wipeUser(db: SyncDb, ctx: UserCtx, password: string): boolean {
     if (!userOps.checkLogin(db, ctx, password).ok) return false;
     for (const t of [
-      'mt5_credentials', 'mt5_deals', 'mt5_open_positions', 'balance_operations', 'trade_journals', 'daily_journals',
+      'mt5_credentials', 'trade_screenshots', 'mt5_deals', 'mt5_open_positions', 'balance_operations', 'trade_journals', 'daily_journals',
       'periodic_reviews', 'calendar_events', 'mt5_accounts', 'audit_logs', 'auth_sessions', 'user_profile', 'app_meta',
     ]) {
       db.exec(`DELETE FROM ${t}`);
     }
     return true;
+  },
+
+  // ---- operator backup / restore (worker token only; the dump is encrypted by the backup job before it leaves) ----
+  exportAll(db: SyncDb, _ctx: UserCtx): { version: 1; exportedAtUtc: string; tables: Record<string, unknown[]> } {
+    const tables: Record<string, unknown[]> = {};
+    for (const t of BACKUP_TABLES) tables[t] = db.prepare(`SELECT * FROM ${t}`).all();
+    return { version: 1, exportedAtUtc: new Date().toISOString(), tables };
+  },
+
+  /** Replaces this store's content with a dump. Returns the accounts that need their sync queued again. */
+  importAll(db: SyncDb, _ctx: UserCtx, dump: { version?: number; tables?: Record<string, Array<Record<string, unknown>>> }): Array<{ accountId: string; nextDueUtc: string }> {
+    if (!dump || dump.version !== 1 || typeof dump.tables !== 'object' || !dump.tables) throw new Error('Not a LedgerFX backup.');
+    db.transaction(() => {
+      for (const t of BACKUP_TABLES) db.exec(`DELETE FROM ${t}`);
+      for (const t of BACKUP_TABLES) {
+        for (const row of dump.tables![t] ?? []) {
+          const cols = Object.keys(row);
+          if (!cols.length || cols.some((c) => !/^[a-z_][a-z0-9_]*$/.test(c))) throw new Error(`Bad column name in ${t}.`);
+          db.prepare(`INSERT OR REPLACE INTO ${t} (${cols.join(',')}) VALUES (${cols.map(() => '?').join(',')})`).run(...cols.map((c) => row[c] ?? null));
+        }
+      }
+    })();
+    const rows = db.prepare(
+      `SELECT a.id AS id, a.next_sync_due_utc AS due FROM mt5_accounts a JOIN mt5_credentials c ON c.account_id = a.id WHERE a.next_sync_due_utc IS NOT NULL`,
+    ).all() as Array<{ id: string; due: string }>;
+    return rows.map((r) => ({ accountId: String(r.id), nextDueUtc: String(r.due) }));
   },
 
   // ---- managed MT5 connection (credentials) ----------------------------------------------------------------
