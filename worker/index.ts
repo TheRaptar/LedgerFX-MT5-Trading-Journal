@@ -66,6 +66,8 @@ export class LedgerDO extends DurableObject<Env> {
 
   /** Same operations the Node host runs in-process, called by the gateway over RPC. */
   async op(storeName: string, name: UserOpName, args: unknown[]): Promise<unknown> {
+    // After account deletion the live instance has no tables until it is evicted; make sure a restore finds them.
+    if (name === 'importAll') initializeDatabase(this.db);
     return tenantDbStore.run(this.db, () => (userOps[name] as (...a: any[]) => unknown)(this.db, { storeName }, ...args));
   }
 
