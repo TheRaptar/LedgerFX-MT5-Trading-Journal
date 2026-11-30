@@ -11,10 +11,8 @@ interface Props {
 }
 
 const INTERVALS = [
-  { m: 60, label: 'Every hour' },
-  { m: 180, label: 'Every 3 hours' },
   { m: 360, label: 'Every 6 hours' },
-  { m: 720, label: 'Every 12 hours' },
+  { m: 720, label: 'Twice a day' },
   { m: 1440, label: 'Once a day' },
 ];
 
@@ -83,7 +81,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
         <div>
           <dt className="text-slate-500 dark:text-slate-400"><label htmlFor={`int-${account.id}`}>Sync schedule</label></dt>
           <dd className="mt-0.5">
-            <select id={`int-${account.id}`} disabled={!hasCreds || busy !== null} value={account.syncIntervalMinutes ?? 180}
+            <select id={`int-${account.id}`} disabled={!hasCreds || busy !== null} value={account.syncIntervalMinutes ?? 720}
               onChange={(e) => run('interval', () => api.setSyncInterval(account.id, Number(e.target.value)))}
               className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
               {INTERVALS.map((i) => <option key={i.m} value={i.m}>{i.label}</option>)}

@@ -34,6 +34,8 @@ export interface GatewayHost {
 export interface GatewayConfig {
   sessionSecret: string;
   workerToken?: string;
+  /** Separate, more powerful token that only the backup job holds (export/restore of every user). Unset = backup API disabled. */
+  backupToken?: string;
   turnstileSecret?: string;
   registrationOpen?: boolean;
   /** Sign-ups allowed per network address per hour (default 5). */
@@ -120,9 +122,10 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     }
   }
 
-  const workerAuthorised = (req: GatewayRequest): boolean => {
+  const workerAuthorised = (req: GatewayRequest, kind: 'sync' | 'backup' = 'sync'): boolean => {
     const t = bearer(req.headers);
-    return Boolean(cfg.workerToken && t && timingSafeStringEqual(t, cfg.workerToken));
+    const expected = kind === 'backup' ? cfg.backupToken : cfg.workerToken;
+    return Boolean(expected && t && timingSafeStringEqual(t, expected));
   };
 
   async function applyQueue(storeName: string, accountId: string, queue: any) {
@@ -201,11 +204,14 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   }
 
   async function handleWorker(req: GatewayRequest, segs: string[]): Promise<GatewayResponse> {
-    if (!cfg.workerToken) return json(503, { error: 'Sync worker API is not enabled on this server.' });
-    const key = `worker:${req.ip ?? 'unknown'}`;
+    const kind = segs[2] === 'backup' ? 'backup' : 'sync';
+    if (kind === 'backup' ? !cfg.backupToken : !cfg.workerToken) {
+      return json(503, { error: kind === 'backup' ? 'The backup API is not enabled on this server (set BACKUP_TOKEN).' : 'Sync worker API is not enabled on this server.' });
+    }
+    const key = `worker:${kind}:${req.ip ?? 'unknown'}`;
     const wait = workerLimiter.blocked(key);
     if (wait) return json(429, { error: 'Too many failed worker attempts.' });
-    if (!workerAuthorised(req)) {
+    if (!workerAuthorised(req, kind)) {
       workerLimiter.fail(key);
       return json(401, { error: 'Invalid worker token.' });
     }

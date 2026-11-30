@@ -24,7 +24,7 @@ Oracle Always Free limits used (checked against Oracle's documentation): 2 AMD m
 ```bash
 bash scripts/gen-secrets.sh
 ```
-It prints `CREDENTIAL_ENCRYPTION_KEY`, `SESSION_SIGNING_SECRET` and `WORKER_TOKEN`, and (if `age` is installed) creates `backup-private.key`.
+It prints `CREDENTIAL_ENCRYPTION_KEY`, `SESSION_SIGNING_SECRET`, `WORKER_TOKEN` (sync runner) and `BACKUP_TOKEN` (backup job only), and (if `age` is installed) creates `backup-private.key`.
 Save all of them in a password manager. **If `CREDENTIAL_ENCRYPTION_KEY` is lost, stored MT5 passwords cannot be decrypted** (users would have to reconnect). Keep `backup-private.key` offline; without it backups cannot be read, and anyone who finds only the backups cannot read them either.
 
 ### 2.2 Cloudflare (reason: the app refuses to start without its keys, on purpose)
@@ -32,13 +32,15 @@ Save all of them in a password manager. **If `CREDENTIAL_ENCRYPTION_KEY` is lost
 npx wrangler secret put CREDENTIAL_ENCRYPTION_KEY
 npx wrangler secret put SESSION_SIGNING_SECRET
 npx wrangler secret put WORKER_TOKEN
+npx wrangler secret put BACKUP_TOKEN
 ```
-Paste each value when asked. They are stored by Cloudflare, not in Git. Do this **before merging the pull request**: the deploy workflow publishes on merge, and until the three secrets exist the site answers "503, missing secrets".
+Paste each value when asked. They are stored by Cloudflare, not in Git. Do this **before merging the pull request**: the deploy workflow publishes on merge, and until the first two secrets exist the site answers "503, missing secrets".
+To let Cloudflare start sync runs itself (recommended; it saves GitHub minutes), also set `GH_REPO` (`TheRaptar/LedgerFX-MT5-Trading-Journal`, a plain variable) and the secret `GH_DISPATCH_TOKEN`: a *fine-grained* GitHub token limited to this one repository with only *Actions: Read and write*, 90-day expiry. Without it, the 6-hourly GitHub fallback schedule is used.
 Optional: `TURNSTILE_SECRET` (free bot check on sign-up), `REGISTRATION_OPEN=false` to close sign-ups, `REGISTER_LIMIT_PER_HOUR` to change the sign-up limit (default 5 per network per hour).
 
 ### 2.3 GitHub (reason: the free Windows runner needs to know where to sync)
 Repository Settings, Secrets and variables, Actions:
-- Secrets `LEDGERFX_URL` = `https://currencyfied.com` and `WORKER_TOKEN` = the same value as in 2.2. This is one operator secret for the whole service, not one per user. It lets the runner ask for due accounts; it is the only credential GitHub holds. Users' MT5 passwords are never in GitHub.
+- Secrets `LEDGERFX_URL` = `https://currencyfied.com` and `WORKER_TOKEN` = the same value as in 2.2. This is one operator secret for the whole service, not one per user. It lets the runner claim due accounts **including their decrypted passwords**, so treat repository write access as sensitive: anyone who can edit workflows can read it. It cannot export backups (that needs `BACKUP_TOKEN`, which is never put in GitHub). Users' MT5 passwords are never in GitHub.
 - Variable `MT5_SYNC_ENABLED` = `true` to turn on the hourly schedule. You can always run the workflow by hand.
 - Remove the old per-account `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` secrets. They are no longer used.
 
@@ -59,7 +61,7 @@ scp deploy/oracle/setup-vm.sh ubuntu@<vm-public-ip>:/tmp/
 ssh ubuntu@<vm-public-ip>
 sudo bash /tmp/setup-vm.sh git@github.com:TheRaptar/LedgerFX-MT5-Trading-Journal.git
 ```
-The script prints a *public* deploy key. Add it at GitHub, repository Settings, Deploy keys (read-only). Then edit `/opt/ledgerfx/deploy/oracle/.env` (copy of `.env.example`): fill `WORKER_TOKEN`, `BACKUP_AGE_RECIPIENT` (the `age1...` public key line) and `OCI_NAMESPACE`, then:
+The script prints a *public* deploy key. Add it at GitHub, repository Settings, Deploy keys (read-only). Then edit `/opt/ledgerfx/deploy/oracle/.env` (copy of `.env.example`): fill `BACKUP_TOKEN`, `BACKUP_AGE_RECIPIENT` (the `age1...` public key line) and `OCI_NAMESPACE`, then:
 ```bash
 cd /opt/ledgerfx/deploy/oracle && sudo docker compose up -d --build
 sudo docker compose logs -f backup      # first backup should say "uploaded daily/ledgerfx-....tgz.age"
@@ -81,14 +83,14 @@ The standby has its own empty database. To use it as a failover, restore a backu
 - **Sync**: each account has its own schedule (hourly to daily). A failing account never blocks others; the user sees the reason and what to do. Failures that retrying cannot fix (wrong password, expired account) pause that account until the user reconnects.
 - **Users**: sign-up, sign-in, password change, delete account (erases all of that user's data, screenshots and stored passwords) are self-service. Lost password: recovery code on the sign-in screen. There is no email service (free), so there are no reset emails.
 - **Logs**: Cloudflare dashboard, Workers, Logs. GitHub: Actions, *MT5 Managed Sync* run summary shows synced/failed counts. Passwords are redacted and never logged.
-- **Rotating secrets**: `WORKER_TOKEN`: set the new value in Cloudflare, GitHub and the VM `.env`. `SESSION_SIGNING_SECRET`: sign everyone out. `CREDENTIAL_ENCRYPTION_KEY`: do not rotate casually; stored MT5 passwords become unreadable and users must reconnect.
+- **Rotating secrets**: `WORKER_TOKEN`: set the new value in Cloudflare and GitHub. `BACKUP_TOKEN`: Cloudflare and the VM `.env`. `SESSION_SIGNING_SECRET`: sign everyone out. `CREDENTIAL_ENCRYPTION_KEY`: do not rotate casually; stored MT5 passwords become unreadable and users must reconnect.
 
 ## 5. Backups and recovery
 - **Nightly** at the VM: every user is exported, compressed, encrypted with your public age key and uploaded to `ledgerfx-backups/daily/`. The last 30 days are kept (about a few MB per user; the 20 GB free allowance is very large for this).
 - **What a backup contains**: trades, journals, screenshots, settings, hashed passwords, and MT5 credentials *still encrypted with your Worker key*. It does not contain plaintext passwords.
 - **Restore everything** (on your computer, with `age`, `jq`, `curl` and the backup file downloaded from the Oracle console):
   ```bash
-  export LEDGERFX_URL=https://currencyfied.com WORKER_TOKEN=<your worker token>
+  export LEDGERFX_URL=https://currencyfied.com BACKUP_TOKEN=<your backup token>
   bash deploy/oracle/backup/restore.sh ledgerfx-20260101T000000Z.tgz.age backup-private.key            # all users
   bash deploy/oracle/backup/restore.sh <file> backup-private.key <store_name>                        # one user
   ```
@@ -97,10 +99,23 @@ The standby has its own empty database. To use it as a failover, restore a backu
 - Cloudflare also keeps point-in-time recovery for SQLite Durable Objects, but it is per database and not wired into an operator tool here; the nightly export is the supported path.
 
 ## 6. Free-tier limits and what happens at the edge
-- **GitHub Actions**: private repositories get a monthly allowance of minutes, and Windows minutes count at a higher rate. The hourly pre-check is a short Linux job; the Windows job only starts when an account is due, and each user's schedule defaults to every 3 hours. If the allowance runs out, syncing pauses until the next month (or make the repository public, which makes Actions free, only if no secret or private data is in it). Check usage under GitHub Settings, Billing. Do not enable paid overage.
-- **Cloudflare free plan**: Workers 100,000 requests a day; Durable Objects SQLite storage 5 GB per account. At 20 MB of screenshots per user plus trades, thousands of users fit in 5 GB only if few reach the screenshot cap; watch the Durable Objects storage graph.
-- **Oracle**: stay inside Always Free. 50,000 Object Storage requests a month is far above one nightly upload plus pruning.
-- Cloudflare's and GitHub's allowances can change. Re-check their pricing pages before the service grows.
+Figures below come from the vendors' documentation as of this review; confirm them before the service grows.
+
+**GitHub Actions** (the only allowance that can realistically run out). GitHub Free includes $12 of compute a month for private repositories; Linux costs $0.006 a minute and Windows $0.010. How the design stays inside it:
+- Cloudflare's free hourly Cron Trigger checks the queue and starts the Windows run **only when an account is due**. Nothing runs, and nothing is billed, when nothing is due.
+- Every account syncs on fixed UTC slots (6-hourly, twice a day (default) or daily, nothing more frequent), so all users due in a slot share **one** Windows run. Failed accounts retry on the hourly grid with backoff, and accounts that need the user to act are paused instead of retried.
+- "Sync now" and new accounts also start a run, capped at 12 per day.
+- Estimate (not yet measured; the MT5 install step is the unknown): about 8 minutes per Windows run, about $0.08. Twice-a-day slots are about 60 runs a month, about $5, leaving room for extra runs. Check the real figure after the first week under GitHub Settings, Billing and usage, and look at the run duration. If it is higher, move users to daily.
+- Keep GitHub's budget/spending limit at $0 (Billing, Budgets and alerts) so the worst case is that syncing pauses until next month, never a charge. A public repository would make standard runners free, but only do that if no secrets or private data are in the code history.
+
+**Cloudflare free plan** (exceeding a limit returns errors for that operation; it does not bill): Workers 100,000 requests a day and 10 ms CPU per request (the Worker only routes and checks signatures; password hashing runs inside each user's Durable Object, whose limit is 30 s); Durable Objects 100,000 requests, 100,000 rows written and 5,000,000 rows read per day, and 5 GB stored in total. Rows written and read are the limits to watch:
+- Sessions are touched at most once a minute, and the dashboard refreshes every 2 minutes only while the tab is visible.
+- Each dashboard load reads the user's full history. A user with 5,000 trades who keeps the tab open all day reads roughly 5,000 rows x 700 refreshes = 3.5 million, i.e. **a few such users could use the day's read allowance**. This is fine for a handful of users and the main reason this design is not meant for hundreds of active users on the free plan. If limits are hit, users see errors until 00:00 UTC. Mitigations, in order: raise the refresh interval, add a lightweight status endpoint, or (only with your approval) move to Workers Paid at $5 a month.
+- 20 MB of screenshots per user: 5 GB covers about 250 users at the cap.
+
+**Oracle Always Free**: stay inside the Always Free shapes. 50,000 Object Storage requests a month is far above one nightly upload plus pruning. The backup VM may be reclaimed if idle.
+
+Allowances change. Re-check GitHub, Cloudflare and Oracle pricing pages quarterly.
 
 ## 7. Security model
 - Passwords: users' own passwords are salted, slow-hashed; sessions are HttpOnly, SameSite=Strict, Secure cookies with CSRF protection; sign-in, sign-up and worker endpoints are rate-limited per instance (a burst can slip past across instances, so enable Turnstile if abuse appears).
