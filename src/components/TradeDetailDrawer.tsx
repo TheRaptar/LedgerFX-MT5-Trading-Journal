@@ -1,3 +1,4 @@
+import { TradeScreenshots } from './TradeScreenshots.tsx';
 import React, { useEffect, useState } from 'react';
 import { X, Save, Lock } from 'lucide-react';
 import type { ClosedTrade, TradeJournalEntry, UserSettings } from '../shared/types.ts';
@@ -431,6 +432,8 @@ export function TradeDetailDrawer({
                 className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
               />
             </div>
+
+            <TradeScreenshots accountId={trade.accountId} positionId={trade.positionId} />
 
             {savedBanner && (
               <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">

@@ -282,7 +282,12 @@ const bump = (t: Tally, r: UpsertResult) => {
 
 const norm = (s: string) => s.trim().toLowerCase();
 
-export function processIngest(db: SyncDb, account: IngestAccountRow, body: unknown): IngestOutcome {
+export function processIngest(
+  db: SyncDb,
+  account: IngestAccountRow,
+  body: unknown,
+  opts: { allowTradingSession?: boolean } = {},
+): IngestOutcome {
   if (!isObj(body)) return { ok: false, status: 400, error: 'Request body must be a JSON object.' };
 
   const info = isObj(body.accountInfo) ? body.accountInfo : null;
@@ -307,7 +312,7 @@ export function processIngest(db: SyncDb, account: IngestAccountRow, body: unkno
       error: `Server mismatch: collector reports "${info.server}" but this account is linked to "${account.broker_server}". Nothing was imported.`,
     };
   }
-  if (info.tradeAllowed === true) {
+  if (info.tradeAllowed === true && !opts.allowTradingSession) {
     return {
       ok: false,
       status: 403,

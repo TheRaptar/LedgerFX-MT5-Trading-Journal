@@ -6,7 +6,11 @@ export type AccountEnvironment = 'live' | 'demo';
  * bridge_https  – self-hosted HTTPS bridge pulled by the server
  * mt5_sandbox   – SIMULATED demo data (never use for a real account)
  */
-export type ConnectionType = 'collector' | 'bridge_https' | 'mt5_sandbox' | 'csv_import';
+/** 'managed' = LedgerFX sync worker logs in with credentials the user stored (encrypted) in LedgerFX. */
+export type ConnectionType = 'collector' | 'bridge_https' | 'mt5_sandbox' | 'csv_import' | 'managed';
+
+export type SyncState = 'idle' | 'verifying' | 'connected' | 'syncing' | 'failed' | 'disconnected';
+export type StoredPasswordType = 'investor' | 'master';
 
 export interface MT5Account {
   id: string;
@@ -23,6 +27,18 @@ export interface MT5Account {
   connectionType: ConnectionType;
   bridgeUrl?: string;
   hasCredentials: boolean;
+  /** Managed-sync status (only meaningful when connectionType === 'managed'). */
+  syncState?: SyncState;
+  syncErrorCode?: string | null;
+  syncErrorDetail?: string | null;
+  passwordType?: StoredPasswordType | null;
+  /** 'once' = the password is deleted after the first import. */
+  credentialMode?: 'stored' | 'once' | null;
+  masterConsentAt?: string | null;
+  syncIntervalMinutes?: number;
+  lastAttemptUtc?: string | null;
+  nextSyncDueUtc?: string | null;
+  consecutiveFailures?: number;
   /** True once a collector ingest token has been generated for this account. */
   hasIngestToken?: boolean;
   /** Last balance/equity the broker itself reported through the collector (null if never). */
@@ -281,6 +297,9 @@ export interface FilterState {
   strategy: string; // 'all' or strategy
   session: string; // 'all' or session
   outcome: 'all' | 'win' | 'loss' | 'breakeven';
+  direction: 'all' | 'BUY' | 'SELL';
+  minProfit: string; // net P/L lower bound, '' = none
+  maxProfit: string; // net P/L upper bound, '' = none
   dateFrom: string; // YYYY-MM-DD or ''
   dateTo: string; // YYYY-MM-DD or ''
   search: string;

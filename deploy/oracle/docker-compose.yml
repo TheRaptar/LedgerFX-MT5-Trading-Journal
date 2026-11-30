@@ -1,0 +1,42 @@
+# Oracle Always Free node.
+#   Default (always on): `backup`  -> nightly encrypted export of every user to Oracle Object Storage.
+#   Optional profile "standby":    a Node copy of LedgerFX behind HTTPS, for emergencies (see docs/DEPLOYMENT.md).
+# Secrets live in /opt/ledgerfx/deploy/oracle/.env on the VM only. Never commit that file.
+services:
+  backup:
+    build: ./backup
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      OCI_CLI_AUTH: instance_principal   # no API keys on this machine
+    volumes:
+      - backup-work:/work
+
+  standby:
+    profiles: ["standby"]
+    build: { context: ../.., dockerfile: Dockerfile }
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      LEDGERFX_MULTIUSER: "1"
+      NODE_ENV: production
+    volumes:
+      - standby-data:/app/data
+    expose: ["3000"]
+
+  caddy:
+    profiles: ["standby"]
+    image: caddy:2
+    restart: unless-stopped
+    ports: ["80:80", "443:443"]
+    environment:
+      STANDBY_HOST: ${STANDBY_HOST:-standby.currencyfied.com}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+    depends_on: [standby]
+
+volumes:
+  backup-work:
+  standby-data:
+  caddy-data:

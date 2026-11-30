@@ -1,0 +1,10 @@
+# HTTPS certificates are obtained and renewed automatically (Let's Encrypt, free).
+{$STANDBY_HOST} {
+	encode gzip zstd
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+	}
+	reverse_proxy standby:3000
+}
