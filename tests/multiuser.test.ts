@@ -6,6 +6,7 @@
 process.env.CREDENTIAL_ENCRYPTION_KEY = 'test-master-key-0123456789abcdef0123456789';
 process.env.SESSION_SIGNING_SECRET = 'test-session-secret-0123456789abcdef0123456789';
 process.env.WORKER_TOKEN = 'test-worker-token-0123456789abcdef';
+process.env.BACKUP_TOKEN = 'test-backup-token-0123456789abcdef';
 process.env.REGISTER_LIMIT_PER_HOUR = '50';
 
 import assert from 'node:assert/strict';
@@ -59,6 +60,8 @@ class Client {
 const worker = (method: string, url: string, body?: unknown, token = process.env.WORKER_TOKEN!) =>
   fetch(base + url, { method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: body === undefined ? undefined : JSON.stringify(body) })
     .then(async (r) => ({ status: r.status, json: (await r.json().catch(() => null)) as any }));
+
+const backupCall = (method: string, url: string, body?: unknown) => worker(method, url, body, process.env.BACKUP_TOKEN!);
 
 const PW = 'correct horse battery';
 const alice = new Client('alice');
@@ -359,24 +362,34 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.ok(searchServers('fund').length >= 2);
   });
 
+  await test('sync schedule aligns to shared UTC slots so one runner pass serves every user', async () => {
+    const { nextSlot } = await import('../server/userStore.ts');
+    assert.equal(nextSlot(new Date('2026-11-30T05:17:00Z'), 720).toISOString(), '2026-11-30T12:00:00.000Z');
+    assert.equal(nextSlot(new Date('2026-11-30T12:00:00Z'), 720).toISOString(), '2026-12-01T00:00:00.000Z');
+    assert.equal(nextSlot(new Date('2026-11-30T05:17:00Z'), 1440).toISOString(), '2026-12-01T00:00:00.000Z');
+    assert.equal(nextSlot(new Date('2026-11-30T07:59:00Z'), 360).toISOString(), '2026-11-30T12:00:00.000Z');
+    assert.equal((await alice.call('PATCH', `/api/accounts/${aliceAcc}/sync-interval`, { minutes: 60 })).status, 400); // too frequent for the free runner
+    assert.equal((await alice.call('PATCH', `/api/accounts/${aliceAcc}/sync-interval`, { minutes: 360 })).status, 200);
+  });
+
   await test('operator backup: export a user, restore into a fresh store, user signs in and sync resumes', async () => {
     const dave = new Client('dave');
     assert.equal((await dave.call('POST', '/api/auth/register', { email: 'dave@x.io', password: PW + 'd', displayName: 'Dave' })).status, 201);
     assert.equal((await dave.call('POST', '/api/accounts/connect', { accountLogin: '808081', brokerServer: 'Pepperstone-Demo', password: 'dave-investor-pw', passwordType: 'investor', mode: 'stored' })).status, 201);
     assert.equal((await worker('GET', '/api/worker/backup/users', undefined, 'wrong-token-wrong-token-wrong')).status, 401);
-    const users = (await worker('GET', '/api/worker/backup/users')).json.users as Array<{ emailNorm: string; userId: string; storeName: string }>;
+    const users = (await backupCall('GET', '/api/worker/backup/users')).json.users as Array<{ emailNorm: string; userId: string; storeName: string }>;
     const daveEntry = users.find((u) => u.emailNorm === 'dave@x.io') ?? users[1];
     assert.ok(daveEntry, 'dave listed');
-    const dump = (await worker('GET', `/api/worker/backup/export/${daveEntry.storeName}`)).json;
+    const dump = (await backupCall('GET', `/api/worker/backup/export/${daveEntry.storeName}`)).json;
     assert.equal(dump.version, 1);
     assert.ok(dump.tables.mt5_accounts.length >= 1 && dump.tables.user_profile.length === 1);
     assert.equal(JSON.stringify(dump).includes('dave-investor-pw'), false, 'plaintext password must not be in the dump');
     assert.equal(dump.tables.auth_sessions, undefined);
     const newStore = 'u_restoretest0000000000000000000001';
-    const imp = await worker('POST', `/api/worker/backup/import/${newStore}`, { email: 'restored@example.com', userId: 'restored-user-id', dump });
+    const imp = await backupCall('POST', `/api/worker/backup/import/${newStore}`, { email: 'restored@example.com', userId: 'restored-user-id', dump });
     assert.equal(imp.status, 200, JSON.stringify(imp.json));
     assert.ok(imp.json.accountsQueued >= 1);
-    const again = await worker('POST', `/api/worker/backup/import/${newStore}`, { email: 'dave@x.io', userId: 'x', dump });
+    const again = await backupCall('POST', `/api/worker/backup/import/${newStore}`, { email: 'dave@x.io', userId: 'x', dump });
     assert.equal(again.status, 409); // an email already owned by another store cannot be hijacked
     const restored = new Client('restored');
     const login = await restored.call('POST', '/api/auth/login', { email: 'restored@example.com', password: PW + 'd' });
@@ -389,7 +402,7 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(claim.json.jobs.find((j: any) => j.storeName === newStore), undefined);
     // Disaster recovery into the SAME store name keeps credentials usable.
     const daveAcc = (await dave.call('GET', '/api/bootstrap')).json.accounts[0].id;
-    const same = await worker('POST', `/api/worker/backup/import/${daveEntry.storeName}`, { email: 'dave@x.io', userId: daveEntry.userId, dump });
+    const same = await backupCall('POST', `/api/worker/backup/import/${daveEntry.storeName}`, { email: 'dave@x.io', userId: daveEntry.userId, dump });
     assert.equal(same.status, 200, JSON.stringify(same.json));
     await dave.call('POST', '/api/auth/login', { email: 'dave@x.io', password: PW + 'd' });
     assert.equal((await dave.call('POST', `/api/accounts/${daveAcc}/sync-now`)).status, 200);

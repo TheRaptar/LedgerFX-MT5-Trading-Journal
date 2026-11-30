@@ -6,13 +6,13 @@
 #   WORKER_TOKEN   the same value as the WORKER_TOKEN Worker secret
 # Repository variable (optional): MT5_SYNC_ENABLED=true turns on the schedule (manual runs always work).
 #
-# Cost control: a cheap Linux pre-check asks LedgerFX whether any account is due. The expensive Windows job
+# Cost control: LedgerFX (Cloudflare cron, free) starts this workflow only when an account is due. A cheap Linux pre-check asks LedgerFX whether any account is due. The expensive Windows job
 # (which needs the MT5 terminal) only starts when something is actually due.
 name: MT5 Managed Sync
 
 on:
   schedule:
-    - cron: "7 * * * *"          # hourly pre-check (cheap). Windows only runs if accounts are due.
+    - cron: "37 */6 * * *"       # fallback only: the free Cloudflare cron normally starts runs (see docs/DEPLOYMENT.md)
   workflow_dispatch:
     inputs:
       mode:

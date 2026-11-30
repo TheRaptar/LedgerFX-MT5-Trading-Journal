@@ -2,9 +2,16 @@
 // Works with a GitHub Actions workflow_dispatch (fine-grained token limited to Actions: write) or any webhook
 // (for example a self-hosted worker). If neither is configured the scheduled run picks the account up anyway.
 let lastWake = 0;
+let dayKey = '';
+let wakesToday = 0;
+const MAX_WAKES_PER_DAY = 12; // protects the free GitHub Actions allowance from button-mashing or loops (per server instance)
 
-export async function wakeWorker(): Promise<void> {
-  if (Date.now() - lastWake < 120_000) return;
+export async function wakeWorker(fromCron = false): Promise<void> {
+  if (Date.now() - lastWake < (fromCron ? 30 * 60_000 : 5 * 60_000)) return;
+  const today = new Date().toISOString().slice(0, 10);
+  if (today !== dayKey) { dayKey = today; wakesToday = 0; }
+  if (wakesToday >= MAX_WAKES_PER_DAY) return;
+  wakesToday++;
   const url = process.env.WORKER_WAKE_URL?.trim();
   const ghToken = process.env.GH_DISPATCH_TOKEN?.trim();
   const repo = process.env.GH_REPO?.trim();

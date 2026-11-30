@@ -92,6 +92,7 @@ export function configFromEnv() {
   return {
     sessionSecret: process.env.SESSION_SIGNING_SECRET ?? '',
     workerToken: process.env.WORKER_TOKEN?.trim() || undefined,
+    backupToken: process.env.BACKUP_TOKEN?.trim() || undefined,
     turnstileSecret: process.env.TURNSTILE_SECRET?.trim() || undefined,
     registrationOpen: process.env.REGISTRATION_OPEN !== 'false',
     registerLimitPerHour: Number(process.env.REGISTER_LIMIT_PER_HOUR) || undefined,

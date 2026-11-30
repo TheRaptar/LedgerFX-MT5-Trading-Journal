@@ -4,6 +4,8 @@
   "main": "worker/index.ts",
   "compatibility_date": "2026-06-01",
   "compatibility_flags": ["nodejs_compat"],
+  // Free Cron Trigger: hourly check; starts the GitHub sync run only when an account is due.
+  "triggers": { "crons": ["7 * * * *"] },
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",

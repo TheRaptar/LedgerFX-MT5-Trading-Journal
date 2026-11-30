@@ -2,11 +2,11 @@
 # Export every user from LedgerFX, encrypt with the PUBLIC age key, upload to Oracle Object Storage, prune old copies.
 # Dumps contain trading data and still-encrypted MT5 credentials; without the offline private key they are unreadable.
 set -euo pipefail
-: "${LEDGERFX_URL:?}" "${WORKER_TOKEN:?}" "${BACKUP_AGE_RECIPIENT:?}" "${OCI_BUCKET:?}" "${OCI_NAMESPACE:?}"
+: "${LEDGERFX_URL:?}" "${BACKUP_TOKEN:?}" "${BACKUP_AGE_RECIPIENT:?}" "${OCI_BUCKET:?}" "${OCI_NAMESPACE:?}"
 KEEP="${BACKUP_KEEP_DAYS:-30}"
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 WORK="$(mktemp -d /work/run.XXXXXX)"; trap 'rm -rf "$WORK"' EXIT
-api() { curl -fsS --max-time 120 -H "Authorization: Bearer $WORKER_TOKEN" "${LEDGERFX_URL%/}$1"; }
+api() { curl -fsS --max-time 120 -H "Authorization: Bearer $BACKUP_TOKEN" "${LEDGERFX_URL%/}$1"; }
 
 users_json="$(api /api/worker/backup/users)"
 count=0

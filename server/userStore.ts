@@ -12,7 +12,15 @@ import { classifyMt5Failure, describeSyncError, isSyncErrorCode, type SyncErrorC
 export const MASTER_CONSENT_VERSION = 'master-v1';
 export const MASTER_CONSENT_TEXT =
   'I understand a Master password can place and close trades. LedgerFX only reads history and never sends orders, but if this password leaks, someone could trade my account. I choose to store it encrypted so automatic sync works.';
-export const DEFAULT_SYNC_INTERVAL_MIN = 180;
+export const DEFAULT_SYNC_INTERVAL_MIN = 720;
+export const MIN_SYNC_INTERVAL_MIN = 360;
+
+/** Next fixed UTC slot (multiples of `minutes` since the epoch) strictly after `from`.
+ *  Everyone with the same interval syncs in the same slot, so one Windows run serves all users. */
+export function nextSlot(from: Date, minutes: number): Date {
+  const step = Math.max(1, minutes) * 60_000;
+  return new Date((Math.floor(from.getTime() / step) + 1) * step);
+}
 
 export interface UserCtx { storeName: string }
 
@@ -265,13 +273,13 @@ export const userOps = {
          last_attempt_utc = ?, next_sync_due_utc = ?, sync_notice = ? WHERE id = ?`,
       ).run(
         once ? 'idle' : 'connected', now.toISOString(),
-        once ? null : new Date(now.getTime() + interval * 60_000).toISOString(),
+        once ? null : nextSlot(now, interval).toISOString(),
         once ? 'Imported once. The password was deleted and will not be used again.' : 'Connected. LedgerFX syncs this account automatically.',
         report.accountId,
       );
       if (once) appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'One-time import finished; password deleted.');
       return {
-        queue: once ? { action: 'remove' } : { action: 'upsert', nextDueUtc: new Date(now.getTime() + interval * 60_000).toISOString() },
+        queue: once ? { action: 'remove' } : { action: 'upsert', nextDueUtc: nextSlot(now, interval).toISOString() },
         serverSuccess: { server: String(acc.broker_server), investor: cred?.password_type === 'investor' },
       };
     }
@@ -287,8 +295,9 @@ export const userOps = {
       appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'Password allowed trading but was not approved as a Master password; deleted.');
     }
     const pause = info.needsUserAction;
-    const backoffMin = Math.min(interval, 15 * 2 ** Math.min(failures - 1, 4));
-    const nextDue = pause ? null : new Date(now.getTime() + backoffMin * 60_000).toISOString();
+    // Retry on the hourly grid (not every 15 minutes) so failing accounts cannot burn the free runner minutes.
+    const backoffMin = Math.min(interval, 60 * 2 ** Math.min(failures - 1, 3));
+    const nextDue = pause ? null : nextSlot(new Date(now.getTime() + backoffMin * 60_000 - 60_000), 60).toISOString();
     db.prepare(
       `UPDATE mt5_accounts SET sync_state = 'failed', sync_error_code = ?, sync_error_detail = ?, consecutive_failures = ?,
        last_attempt_utc = ?, next_sync_due_utc = ?, sync_notice = ? WHERE id = ?`,

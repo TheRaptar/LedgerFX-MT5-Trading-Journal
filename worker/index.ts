@@ -112,7 +112,7 @@ function getGateway(env: Env): { gateway: Gateway; host: GatewayHost } | { missi
     .filter(([, v]) => typeof v !== 'string' || (v as string).length < 32)
     .map(([k]) => k);
   if (missing.length) return { missing };
-  const key = `${env.SESSION_SIGNING_SECRET}|${env.WORKER_TOKEN ?? ''}|${env.TURNSTILE_SECRET ?? ''}|${env.REGISTRATION_OPEN ?? ''}`;
+  const key = `${env.SESSION_SIGNING_SECRET}|${env.WORKER_TOKEN ?? ''}|${env.BACKUP_TOKEN ?? ''}|${env.TURNSTILE_SECRET ?? ''}|${env.REGISTRATION_OPEN ?? ''}`;
   if (!cached || cached.key !== key) {
     const host = makeHost(env);
     cached = {
@@ -121,6 +121,7 @@ function getGateway(env: Env): { gateway: Gateway; host: GatewayHost } | { missi
       gateway: createGateway(host, {
         sessionSecret: String(env.SESSION_SIGNING_SECRET),
         workerToken: typeof env.WORKER_TOKEN === 'string' && env.WORKER_TOKEN ? env.WORKER_TOKEN : undefined,
+        backupToken: typeof env.BACKUP_TOKEN === 'string' && env.BACKUP_TOKEN ? env.BACKUP_TOKEN : undefined,
         turnstileSecret: typeof env.TURNSTILE_SECRET === 'string' && env.TURNSTILE_SECRET ? env.TURNSTILE_SECRET : undefined,
         registrationOpen: env.REGISTRATION_OPEN !== 'false',
         registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR) || undefined,
@@ -134,6 +135,16 @@ const jsonRes = (status: number, body: unknown, headers: Record<string, string> 
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', ...headers } });
 
 export default {
+  /** Free Cloudflare cron (hourly): if any account is due, ask GitHub to start the Windows sync run. No GitHub minutes are spent when nothing is due. */
+  async scheduled(_event: unknown, env: Env, ctx: ExecutionContext): Promise<void> {
+    if (env.LEDGERFX_MULTIUSER !== '1') return;
+    exportEnv(env);
+    const g = getGateway(env);
+    if ('missing' in g) return;
+    const status = (await g.host.registry('queueCount', new Date().toISOString())) as { total: number; due: number };
+    if (status.due > 0) ctx.waitUntil(wakeWorker(true));
+  },
+
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
     const url = new URL(request.url);
     if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(request);

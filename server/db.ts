@@ -84,7 +84,7 @@ function migrateSchema(db: SyncDb): void {
     ['sync_state', "TEXT NOT NULL DEFAULT 'idle'"],
     ['sync_error_code', 'TEXT'],
     ['sync_error_detail', 'TEXT'],
-    ['sync_interval_minutes', 'INTEGER NOT NULL DEFAULT 180'],
+    ['sync_interval_minutes', 'INTEGER NOT NULL DEFAULT 720'],
     ['last_attempt_utc', 'TEXT'],
     ['next_sync_due_utc', 'TEXT'],
     ['consecutive_failures', 'INTEGER NOT NULL DEFAULT 0'],
@@ -650,7 +650,10 @@ export function verifyAndTouchSession(
     db.prepare('DELETE FROM auth_sessions WHERE token_hash = ?').run(tokenHash);
     return false;
   }
-  db.prepare('UPDATE auth_sessions SET last_activity = ? WHERE token_hash = ?').run(now, tokenHash);
+  // Write at most once a minute: every write counts against Cloudflare's free daily row-write allowance.
+  if (now - row.last_activity > 60_000) {
+    db.prepare('UPDATE auth_sessions SET last_activity = ? WHERE token_hash = ?').run(now, tokenHash);
+  }
   return true;
 }
 
@@ -741,7 +744,7 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     passwordType: (credentialInfo.get(String(r.id))?.password_type as MT5Account['passwordType']) ?? null,
     credentialMode: (credentialInfo.get(String(r.id))?.store_mode as MT5Account['credentialMode']) ?? null,
     masterConsentAt: credentialInfo.get(String(r.id))?.consent_at ?? null,
-    syncIntervalMinutes: Number(r.sync_interval_minutes ?? 180),
+    syncIntervalMinutes: Number(r.sync_interval_minutes ?? 720),
     lastAttemptUtc: r.last_attempt_utc ? String(r.last_attempt_utc) : null,
     nextSyncDueUtc: r.next_sync_due_utc ? String(r.next_sync_due_utc) : null,
     consecutiveFailures: Number(r.consecutive_failures ?? 0),
