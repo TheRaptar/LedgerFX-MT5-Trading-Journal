@@ -208,6 +208,8 @@ def run(api: WorkerApi, *, mt5: Any, collect: Callable[[CollectorConfig, io.Stri
                 break  # unprocessed jobs stay leased and are retried by the next run
             report = process_job(job, api, mt5=mt5, collect=collect, terminal_path=terminal_path, sleep=sleep)
             print(f"account {job['login']} @ {job['server']} ({job['passwordType']}): {'ok' if report['ok'] else 'FAILED ' + str(report.get('errorCode') or report.get('mt5Code') or 'error')}")
+            if not report["ok"] and report.get("detail"):
+                print(f"  detail: {str(report['detail'])[-400:]}")  # already redacted of the account password
             try:
                 api.report(report)
             except Exception as exc:
