@@ -94,6 +94,7 @@ class PushTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             validate_push_url("https://example.com/somewhere/else")
         self.assertTrue(validate_push_url("https://example.com/api/ingest/acc"))
+        self.assertTrue(validate_push_url("https://example.com/api/worker/ingest/u_1/acc"))
         self.assertTrue(validate_push_url("http://localhost:3000/api/ingest/acc"))
 
     def test_token_comes_from_env_or_file_never_argv(self) -> None:

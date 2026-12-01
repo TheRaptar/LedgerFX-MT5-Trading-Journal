@@ -56,7 +56,7 @@ def validate_push_url(url: str) -> str:
             "Refusing to send data over plain HTTP to a remote host. Use an https:// URL "
             "(plain http is only allowed for localhost during development)."
         )
-    if "/api/ingest/" not in parsed.path:
+    if "/api/ingest/" not in parsed.path and "/api/worker/ingest/" not in parsed.path:
         raise ValueError("--push-url must point at LedgerFX's ingest endpoint: .../api/ingest/<accountId>.")
     return url.strip()
 
