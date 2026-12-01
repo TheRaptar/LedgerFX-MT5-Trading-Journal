@@ -136,3 +136,26 @@ class WorkerTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class WorkerApiHeadersTest(unittest.TestCase):
+    def test_sends_user_agent_and_reports_body_on_error(self):
+        import io
+        import urllib.error
+        from unittest import mock
+        import ledgerfx_worker as w
+
+        seen = {}
+
+        def fake_urlopen(req, timeout=0):
+            seen.update({k.lower(): v for k, v in req.header_items()})
+            raise urllib.error.HTTPError(req.full_url, 403, "Forbidden", {}, io.BytesIO(b"error code: 1010"))
+
+        api = w.WorkerApi("https://example.com", "tok")
+        with mock.patch("urllib.request.urlopen", fake_urlopen):
+            with self.assertRaises(RuntimeError) as ctx:
+                api.claim(1)
+        self.assertTrue(seen["user-agent"].startswith("LedgerFX-Worker/"))
+        self.assertIn("HTTP 403", str(ctx.exception))
+        self.assertIn("1010", str(ctx.exception))
+        self.assertNotIn("tok", str(ctx.exception).replace("LedgerFX", ""))

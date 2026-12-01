@@ -33,6 +33,19 @@ from collector.config import CollectorConfig  # noqa: E402
 LOG_KEYWORDS = ("authoriz", "network", "connect", "invalid", "account", "server", "login", "expired", "disabled")
 
 
+USER_AGENT = "LedgerFX-Worker/1.0 (+https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal)"
+
+
+def _error_hint(exc: "urllib.error.HTTPError") -> str:
+    """Short, secret-free hint from the response body (never includes request headers or the token)."""
+    try:
+        body = exc.read(300).decode("utf-8", errors="replace")
+    except Exception:  # noqa: BLE001
+        return ""
+    body = " ".join(body.split())[:200]
+    return f" - {body}" if body else ""
+
+
 class WorkerApi:
     def __init__(self, base_url: str, token: str, timeout: int = 60) -> None:
         base = base_url.rstrip("/")
@@ -46,14 +59,20 @@ class WorkerApi:
         req = urllib.request.Request(
             self.base + path,
             data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json", "Authorization": f"Bearer {self._token}"},
+            headers={
+                "Content-Type": "application/json",
+                "Accept": "application/json",
+                # Cloudflare rejects the default "Python-urllib" agent (error 1010 / HTTP 403).
+                "User-Agent": USER_AGENT,
+                "Authorization": f"Bearer {self._token}",
+            },
             method="POST",
         )
         try:
             with urllib.request.urlopen(req, timeout=self._timeout) as resp:
                 return json.loads(resp.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as exc:
-            raise RuntimeError(f"LedgerFX returned HTTP {exc.code} for {path}") from None
+            raise RuntimeError(f"LedgerFX returned HTTP {exc.code} for {path}{_error_hint(exc)}") from None
 
     def claim(self, max_jobs: int = 10) -> List[Dict[str, Any]]:
         return list(self._post("/api/worker/claim", {"max": max_jobs}).get("jobs", []))
