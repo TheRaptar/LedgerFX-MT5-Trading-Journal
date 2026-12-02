@@ -49,13 +49,13 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
   }
 
   const badge =
-    state === 'connected' ? { icon: <CircleCheck className="w-4 h-4" />, text: 'Connected', cls: 'text-emerald-700 dark:text-emerald-400' }
-    : state === 'failed' ? { icon: <CircleAlert className="w-4 h-4" />, text: 'Needs attention', cls: 'text-red-700 dark:text-red-400' }
-    : state === 'disconnected' ? { icon: <Unplug className="w-4 h-4" />, text: 'Disconnected', cls: 'text-slate-600 dark:text-slate-400' }
-    : { icon: <Loader2 className="w-4 h-4 animate-spin" />, text: state === 'syncing' ? 'Syncing' : 'Verifying login', cls: 'text-blue-700 dark:text-blue-400' };
+    state === 'connected' ? { icon: <CircleCheck className="w-4 h-4" />, text: 'Connected', cls: 'px-3 py-1 rounded-full bg-emerald-500/10 ring-1 ring-emerald-500/25 text-emerald-700 dark:text-emerald-300' }
+    : state === 'failed' ? { icon: <CircleAlert className="w-4 h-4" />, text: 'Needs attention', cls: 'px-3 py-1 rounded-full bg-rose-500/10 ring-1 ring-rose-500/25 text-rose-700 dark:text-rose-300' }
+    : state === 'disconnected' ? { icon: <Unplug className="w-4 h-4" />, text: 'Disconnected', cls: 'px-3 py-1 rounded-full bg-slate-500/10 ring-1 ring-slate-500/25 text-slate-600 dark:text-slate-300' }
+    : { icon: <Loader2 className="w-4 h-4 animate-spin" />, text: state === 'syncing' ? 'Syncing' : 'Verifying login', cls: 'px-3 py-1 rounded-full bg-blue-500/10 ring-1 ring-blue-500/25 text-blue-700 dark:text-blue-300' };
 
   return (
-    <div className="rounded-md border border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-950 p-4 space-y-3 text-xs" data-testid="managed-panel">
+    <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-3 text-xs" data-testid="managed-panel">
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={`inline-flex items-center gap-1.5 font-medium text-sm ${badge.cls}`} data-testid="sync-state">{badge.icon}{badge.text}</span>
         <span className="text-slate-500 dark:text-slate-400">

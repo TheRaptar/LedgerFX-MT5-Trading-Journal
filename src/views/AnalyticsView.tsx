@@ -214,8 +214,8 @@ export function AnalyticsView({
                     <Area
                       type="monotone"
                       dataKey="drawdownPct"
-                      stroke="#dc2626"
-                      fill="#dc2626"
+                      stroke="#f43f5e"
+                      fill="#f43f5e"
                       fillOpacity={0.14}
                       strokeWidth={2}
                     />
@@ -320,7 +320,7 @@ export function AnalyticsView({
                     />
                     <Bar dataKey="netProfit" radius={[4, 4, 0, 0]}>
                       {metrics.symbolBreakdown.map((s) => (
-                        <Cell key={s.symbol} fill={s.netProfit >= 0 ? '#16a34a' : '#dc2626'} />
+                        <Cell key={s.symbol} fill={s.netProfit >= 0 ? '#10b981' : '#f43f5e'} />
                       ))}
                     </Bar>
                   </BarChart>
@@ -394,8 +394,8 @@ export function AnalyticsView({
                       ]}
                     />
                     <Legend wrapperStyle={{ fontSize: '12px' }} />
-                    <Line type="monotone" dataKey={compareSymA} stroke="#2563eb" strokeWidth={2} dot={{ r: 3 }} />
-                    <Line type="monotone" dataKey={compareSymB} stroke="#d97706" strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey={compareSymA} stroke="#4a6efb" strokeWidth={2} dot={{ r: 3 }} />
+                    <Line type="monotone" dataKey={compareSymB} stroke="#f59e0b" strokeWidth={2} dot={{ r: 3 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -427,7 +427,7 @@ export function AnalyticsView({
                     />
                     <Bar dataKey="count" name="Trades" radius={[4, 4, 0, 0]}>
                       {metrics.pnlHistogram.map((b) => (
-                        <Cell key={b.bucket} fill={b.isPositive ? '#16a34a' : '#dc2626'} />
+                        <Cell key={b.bucket} fill={b.isPositive ? '#10b981' : '#f43f5e'} />
                       ))}
                     </Bar>
                   </BarChart>

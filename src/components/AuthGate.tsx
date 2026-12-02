@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { Lock, ShieldCheck, ArrowRight, Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
+import { ShieldCheck, ArrowRight, Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
 import { api, setAuthToken, type AuthStatusResponse } from '../lib/api.ts';
+import { AuthShell } from './fx/AuthShell.tsx';
 
 interface AuthGateProps {
   status: AuthStatusResponse;
@@ -49,16 +50,10 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-6">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-8">
+    <AuthShell>
+      <div>
         <div className="mb-6">
-          <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100 mb-2">
-            <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center shrink-0">
-              <Lock className="w-4 h-4" aria-hidden="true" />
-            </div>
-            <span className="font-display text-xl font-bold tracking-tight">LedgerFX</span>
-          </div>
-          <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 mt-4 text-balance">
+          <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-50 text-balance">
             {isSetup ? 'Create Your Personal Vault Password' : 'Unlock Your MT5 Trading Journal'}
           </h1>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 leading-relaxed">
@@ -84,7 +79,7 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
                 onChange={(e) => setPassword(e.target.value)}
                 autoComplete={isSetup ? 'new-password' : 'current-password'}
                 required
-                className="w-full px-3.5 py-2.5 pr-10 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3.5 py-3 pr-10 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-950/70 text-slate-900 dark:text-slate-100"
                 placeholder={isSetup ? 'Enter a strong password' : 'Enter vault password'}
               />
               <button
@@ -113,7 +108,7 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
                 onChange={(e) => setConfirmPassword(e.target.value)}
                 autoComplete="new-password"
                 required
-                className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600"
+                className="w-full px-3.5 py-3 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-950/70 text-slate-900 dark:text-slate-100"
                 placeholder="Re-enter vault password"
               />
             </div>
@@ -131,7 +126,7 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
           <button
             type="submit"
             disabled={submitting}
-            className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white transition-colors disabled:opacity-60 whitespace-nowrap"
+            className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white transition-colors disabled:opacity-60 whitespace-nowrap"
           >
             <span>{submitting ? 'Verifying...' : isSetup ? 'Create Vault & Enter' : 'Unlock Journal'}</span>
             <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -149,14 +144,14 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
           </div>
         </div>
       </div>
-    </div>
+    </AuthShell>
   );
 }
 
 type Mode = 'signin' | 'create' | 'recover';
 
 const inputCls =
-  'w-full px-3.5 py-2.5 text-sm rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600';
+  'w-full px-3.5 py-3 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-950/70 text-slate-900 dark:text-slate-100';
 const labelCls = 'block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5';
 
 function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
@@ -204,7 +199,7 @@ function RecoveryCodeStep({ code, onDone }: { code: string; onDone: () => void }
         type="button"
         disabled={!saved}
         onClick={onDone}
-        className="w-full px-4 py-2.5 rounded-lg text-sm font-medium bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white disabled:opacity-50"
+        className="w-full px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white disabled:opacity-50"
       >
         Continue to my journal
       </button>
@@ -265,14 +260,8 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center p-4 sm:p-6">
-      <div className="w-full max-w-md bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-6 sm:p-8">
-        <div className="flex items-center gap-2.5 text-slate-900 dark:text-slate-100 mb-5">
-          <div className="w-9 h-9 rounded-lg bg-slate-900 dark:bg-blue-600 text-white flex items-center justify-center shrink-0">
-            <Lock className="w-4 h-4" aria-hidden="true" />
-          </div>
-          <span className="font-display text-xl font-bold tracking-tight">LedgerFX</span>
-        </div>
+    <AuthShell>
+      <div>
 
         {newCode ? (
           <>
@@ -281,7 +270,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
           </>
         ) : (
           <>
-            <h1 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100 text-balance">{title}</h1>
+            <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-50 text-balance">{title}</h1>
             <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 mb-5 leading-relaxed">
               {mode === 'create'
                 ? 'Track every MT5 account in one private journal. Your data and broker logins are kept separate from every other user.'
@@ -338,7 +327,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
               <button
                 type="submit"
                 disabled={busy}
-                className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg text-sm font-medium bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white transition-colors disabled:opacity-60"
+                className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white transition-colors disabled:opacity-60"
               >
                 {busy ? 'Working...' : cta}
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
@@ -363,7 +352,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
           </>
         )}
       </div>
-    </div>
+    </AuthShell>
   );
 }
 

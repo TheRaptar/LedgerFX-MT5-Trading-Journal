@@ -17,7 +17,9 @@ import {
   X,
   Sun,
   Moon,
+  Search,
 } from 'lucide-react';
+import { AnimatePresence, m } from 'motion/react';
 import {
   DEFAULT_SETTINGS,
   type BootstrapPayload,
@@ -45,6 +47,9 @@ import { TradeDetailDrawer } from './components/TradeDetailDrawer.tsx';
 import { OnboardingModal } from './components/OnboardingModal.tsx';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette.tsx';
 import { todayIso } from './shared/dateUtils.ts';
+import { BrandMark } from './components/fx/BrandMark.tsx';
+import { PageSkeleton } from './components/fx/Skeletons.tsx';
+import { PageTransition } from './components/fx/motionKit.tsx';
 
 const DashboardView = lazy(() => import('./views/DashboardView.tsx').then((m) => ({ default: m.DashboardView })));
 const AccountsView = lazy(() => import('./views/AccountsView.tsx').then((m) => ({ default: m.AccountsView })));
@@ -81,6 +86,8 @@ const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<{
   { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
   { key: 'settings', label: 'Settings', icon: Settings },
 ];
+
+const MOBILE_TABS: NavKey[] = ['dashboard', 'accounts', 'history', 'journal'];
 
 const isNavKey = (v: string): v is NavKey => NAV_ITEMS.some((n) => n.key === v);
 
@@ -141,8 +148,15 @@ export default function App() {
   }, []);
 
   // Apply theme & font-size accessibility classes cleanly to <html>
+  const themeAppliedOnce = React.useRef(false);
   useEffect(() => {
     const html = document.documentElement;
+    if (themeAppliedOnce.current) {
+      // brief cross-fade so switching light/dark feels smooth instead of snapping
+      html.classList.add('lfx-theme-transition');
+      window.setTimeout(() => html.classList.remove('lfx-theme-transition'), 600);
+    }
+    themeAppliedOnce.current = true;
     html.classList.toggle('dark', settings.theme === 'dark');
     html.classList.remove('font-size-sm', 'font-size-md', 'font-size-lg');
     html.classList.add(`font-size-${settings.fontSize || 'md'}`);
@@ -480,8 +494,9 @@ export default function App() {
 
   if (!authStatus) {
     return (
-      <div className="min-h-screen bg-slate-50 dark:bg-slate-950 flex items-center justify-center text-xs text-slate-500">
-        Initialising LedgerFX vault...
+      <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400" role="status">
+        <BrandMark size={44} />
+        <span className="font-display tracking-wide">Initialising LedgerFX…</span>
       </div>
     );
   }
@@ -520,141 +535,130 @@ export default function App() {
   ];
 
   const activeNavLabel = NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Dashboard';
+  const signOutLabel = authStatus?.multiUser ? 'Sign out' : 'Lock Vault';
+  const isDarkTheme = settings.theme === 'dark';
+
+  const SideButton = ({ onClick, icon: Icon, label }: { onClick: () => void; icon: React.ComponentType<{ className?: string }>; label: string }) => (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:bg-slate-900/5 dark:hover:bg-white/5 rounded-lg whitespace-nowrap"
+    >
+      <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+      <span>{label}</span>
+    </button>
+  );
+
+  const navList = (idPrefix: string, onPick?: () => void) => (
+    <nav className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5" aria-label="Pages">
+      {NAV_ITEMS.map((item) => {
+        const Icon = item.icon;
+        const active = activeTab === item.key;
+        return (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => {
+              navigateTo(item.key);
+              onPick?.();
+            }}
+            aria-current={active ? 'page' : undefined}
+            className={`group relative w-full flex items-center gap-3 px-3 py-2.5 text-[13px] font-medium rounded-lg whitespace-nowrap ${
+              active ? 'text-slate-900 dark:text-white' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
+            }`}
+          >
+            {active && (
+              <m.span
+                layoutId={`${idPrefix}-nav-pill`}
+                className="absolute inset-0 rounded-lg bg-gradient-to-r from-blue-500/15 via-blue-500/10 to-aqua-500/10 ring-1 ring-blue-500/25 dark:ring-blue-400/25"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              />
+            )}
+            {active && (
+              <m.span
+                layoutId={`${idPrefix}-nav-bar`}
+                className="absolute left-0 top-2 bottom-2 w-[3px] rounded-full bg-gradient-to-b from-blue-500 to-aqua-500"
+                transition={{ type: 'spring', stiffness: 420, damping: 34 }}
+              />
+            )}
+            <Icon className={`relative w-[18px] h-[18px] shrink-0 transition-colors ${active ? 'text-blue-600 dark:text-blue-300' : 'group-hover:text-blue-600 dark:group-hover:text-blue-300'}`} aria-hidden="true" />
+            <span className="relative">{item.label}</span>
+          </button>
+        );
+      })}
+    </nav>
+  );
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex">
+    <div className="min-h-screen text-slate-900 dark:text-slate-100 flex">
       {/* Desktop Sidebar */}
       <aside
         aria-label="Primary portal navigation"
-        className="hidden lg:flex lg:flex-col w-60 shrink-0 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 sticky top-0 h-screen"
+        className="hidden lg:flex lg:flex-col w-64 shrink-0 lfx-glass border-y-0 border-l-0 sticky top-0 h-screen z-20"
       >
-        <div className="h-14 px-5 flex items-center border-b border-slate-200 dark:border-slate-800">
-          <span className="font-display text-lg font-bold tracking-tight text-slate-900 dark:text-slate-100 whitespace-nowrap">
-            LedgerFX
+        <div className="h-16 px-5 flex items-center gap-3">
+          <BrandMark size={30} />
+          <span className="font-display text-[1.15rem] font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
+            Ledger<span className="lfx-gradient-text">FX</span>
           </span>
         </div>
+        <div className="lfx-hairline mx-5 opacity-60" />
 
-        <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-          {NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            const active = activeTab === item.key;
-            return (
-              <button
-                key={item.key}
-                type="button"
-                onClick={() => navigateTo(item.key)}
-                aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center gap-3 px-3 py-2 text-xs font-medium rounded-md transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                    : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-slate-900 dark:hover:text-white'
-                }`}
-              >
-                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                <span>{item.label}</span>
-              </button>
-            );
-          })}
-        </nav>
+        {navList('desk')}
 
-        <div className="p-3 border-t border-slate-200 dark:border-slate-800 space-y-1">
-          <button
-            type="button"
-            onClick={() =>
-              handleSaveSettings({ theme: settings.theme === 'dark' ? 'light' : 'dark' })
-            }
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md whitespace-nowrap"
-          >
-            {settings.theme === 'dark' ? (
-              <Sun className="w-4 h-4 shrink-0" aria-hidden="true" />
-            ) : (
-              <Moon className="w-4 h-4 shrink-0" aria-hidden="true" />
-            )}
-            <span>{settings.theme === 'dark' ? 'Light Theme' : 'Dark Theme'}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowOnboarding(true)}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md whitespace-nowrap"
-          >
-            <HelpCircle className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>MT5 Guide</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={handleLockSession}
-            className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-md whitespace-nowrap"
-          >
-            <LogOut className="w-4 h-4 shrink-0" aria-hidden="true" />
-            <span>{authStatus?.multiUser ? 'Sign out' : 'Lock Vault'}</span>
-          </button>
+        <div className="p-3 border-t border-slate-900/5 dark:border-white/5 space-y-0.5">
+          <SideButton onClick={() => handleSaveSettings({ theme: isDarkTheme ? 'light' : 'dark' })} icon={isDarkTheme ? Sun : Moon} label={isDarkTheme ? 'Light Theme' : 'Dark Theme'} />
+          <SideButton onClick={() => setShowOnboarding(true)} icon={HelpCircle} label="MT5 Guide" />
+          <SideButton onClick={handleLockSession} icon={LogOut} label={signOutLabel} />
         </div>
       </aside>
 
       {/* Mobile Navigation Drawer */}
-      {mobileNavOpen && (
-        <div className="fixed inset-0 z-50 lg:hidden flex">
-          <div
-            className="fixed inset-0 bg-slate-950/50"
-            onClick={() => setMobileNavOpen(false)}
-            aria-hidden="true"
-          />
-          <aside className="relative z-10 w-64 bg-white dark:bg-slate-900 border-r border-slate-200 dark:border-slate-800 h-full flex flex-col">
-            <div className="h-14 px-4 flex items-center justify-between border-b border-slate-200 dark:border-slate-800">
-              <span className="font-display text-lg font-bold">LedgerFX</span>
-              <button
-                type="button"
-                onClick={() => setMobileNavOpen(false)}
-                aria-label="Close navigation menu"
-                className="p-2 text-slate-500"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <nav className="flex-1 overflow-y-auto p-3 space-y-1">
-              {NAV_ITEMS.map((item) => {
-                const Icon = item.icon;
-                const active = activeTab === item.key;
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    onClick={() => {
-                      navigateTo(item.key);
-                      setMobileNavOpen(false);
-                    }}
-                    className={`w-full flex items-center gap-3 px-3 py-2.5 text-xs font-medium rounded-md whitespace-nowrap ${
-                      active
-                        ? 'bg-slate-900 dark:bg-blue-600 text-white'
-                        : 'text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
-                    }`}
-                  >
-                    <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                    <span>{item.label}</span>
-                  </button>
-                );
-              })}
-            </nav>
-            <div className="p-3 border-t border-slate-200 dark:border-slate-800">
-              <button
-                type="button"
-                onClick={handleLockSession}
-                className="w-full flex items-center gap-2.5 px-3 py-2 text-xs font-medium text-slate-700 dark:text-slate-300"
-              >
-                <LogOut className="w-4 h-4" />
-                <span>{authStatus?.multiUser ? 'Sign out' : 'Lock Vault'}</span>
-              </button>
-            </div>
-          </aside>
-        </div>
-      )}
+      <AnimatePresence>
+        {mobileNavOpen && (
+          <div className="fixed inset-0 z-50 lg:hidden flex">
+            <m.div
+              className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm"
+              onClick={() => setMobileNavOpen(false)}
+              aria-hidden="true"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+            />
+            <m.aside
+              role="dialog"
+              aria-modal="true"
+              aria-label="Navigation menu"
+              className="relative z-10 w-72 max-w-[85vw] lfx-glass !bg-white/95 dark:!bg-slate-950/95 h-full flex flex-col"
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 380, damping: 38 }}
+            >
+              <div className="h-16 px-4 flex items-center justify-between">
+                <span className="flex items-center gap-2.5">
+                  <BrandMark size={28} />
+                  <span className="font-display text-lg font-semibold">
+                    Ledger<span className="lfx-gradient-text">FX</span>
+                  </span>
+                </span>
+                <button type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation menu" className="p-2 text-slate-500">
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+              {navList('drawer', () => setMobileNavOpen(false))}
+              <div className="p-3 border-t border-slate-900/5 dark:border-white/5 space-y-0.5">
+                <SideButton onClick={() => handleSaveSettings({ theme: isDarkTheme ? 'light' : 'dark' })} icon={isDarkTheme ? Sun : Moon} label={isDarkTheme ? 'Light Theme' : 'Dark Theme'} />
+                <SideButton onClick={handleLockSession} icon={LogOut} label={signOutLabel} />
+              </div>
+            </m.aside>
+          </div>
+        )}
+      </AnimatePresence>
 
       {/* Main Content Area */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Clean SaaS Top Bar */}
-        <header className="sticky top-0 z-30 h-14 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 px-4 lg:px-8 flex items-center justify-between gap-4">
+        <header className="sticky top-0 z-30 h-16 lfx-glass border-x-0 border-t-0 px-4 lg:px-8 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3 min-w-0">
             <button
               type="button"
@@ -665,25 +669,23 @@ export default function App() {
               <Menu className="w-5 h-5" />
             </button>
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
-              <span className="font-display font-semibold text-slate-900 dark:text-slate-100 lg:hidden">
-                LedgerFX
+              <span className="lg:hidden flex items-center gap-2 font-display font-semibold text-slate-900 dark:text-slate-100">
+                <BrandMark size={22} />
+                <span className="sr-only">LedgerFX</span>
               </span>
-              <span className="lg:hidden" aria-hidden="true">/</span>
               <span className="hidden lg:inline">{authStatus?.user?.displayName ? `${authStatus.user.displayName}'s journal` : 'Personal MT5 Journal'}</span>
-              <span className="hidden lg:inline" aria-hidden="true">/</span>
-              <span className="font-medium text-slate-900 dark:text-slate-100 truncate">
-                {activeNavLabel}
-              </span>
+              <span className="hidden lg:inline text-slate-300 dark:text-slate-600" aria-hidden="true">/</span>
+              <span className="font-display text-sm font-semibold text-slate-900 dark:text-slate-50 truncate">{activeNavLabel}</span>
             </div>
           </div>
 
-          <div className="flex items-center gap-3 shrink-0">
+          <div className="flex items-center gap-2 sm:gap-3 shrink-0">
             {data && data.accounts.length > 0 && (
               <select
                 aria-label="Active MT5 account scope"
                 value={filters.accountId}
                 onChange={(e) => setFilters((f) => ({ ...f, accountId: e.target.value }))}
-                className="hidden sm:block px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 text-slate-800 dark:text-slate-100 max-w-[200px] truncate"
+                className="hidden sm:block px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/70 text-slate-800 dark:text-slate-100 max-w-[210px] truncate"
               >
                 <option value="all">All Accounts ({data.accounts.length})</option>
                 {data.accounts.map((a) => (
@@ -698,70 +700,59 @@ export default function App() {
               type="button"
               onClick={() => setPaletteOpen(true)}
               aria-label="Open quick navigation (Ctrl or Command + K)"
-              className="hidden md:inline-flex items-center gap-2 px-2.5 py-1.5 text-xs rounded-md border border-slate-200 dark:border-slate-700 text-slate-500 dark:text-slate-400 hover:bg-slate-50 dark:hover:bg-slate-800"
+              className="inline-flex items-center gap-2 px-2.5 md:px-3 py-2 text-xs rounded-lg border border-slate-200 dark:border-slate-700/80 bg-white/70 dark:bg-slate-900/70 text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white hover:border-blue-500/50"
             >
-              <span>Search</span>
-              <kbd className="text-[10px] px-1 rounded border border-slate-200 dark:border-slate-600">Ctrl K</kbd>
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
+              <span className="hidden md:inline">Search</span>
+              <kbd className="hidden md:inline text-[10px] px-1.5 rounded border border-slate-200 dark:border-slate-600 font-mono">Ctrl K</kbd>
             </button>
 
             <button
               type="button"
               disabled={syncingAll || !data || data.accounts.length === 0}
               onClick={handleSyncAllActive}
-              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white disabled:opacity-50 transition-colors whitespace-nowrap shrink-0"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white disabled:opacity-50 whitespace-nowrap shrink-0"
             >
-              <RefreshCw
-                className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
-              <span>{syncingAll ? 'Refreshing...' : 'Refresh'}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${syncingAll ? 'animate-spin' : ''}`} aria-hidden="true" />
+              <span className="hidden sm:inline">{syncingAll ? 'Refreshing...' : 'Refresh'}</span>
+              <span className="sm:hidden sr-only">Refresh</span>
             </button>
           </div>
         </header>
 
         {/* Status / Sync Toast Banner */}
-        {banner && (
-          <div
-            role={banner.type === 'error' ? 'alert' : 'status'}
-            className={`px-4 lg:px-8 py-2.5 text-xs flex items-center justify-between gap-4 border-b ${
-              banner.type === 'error'
-                ? 'bg-red-50 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-300'
-                : 'bg-emerald-50 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
-            }`}
-          >
-            <span>{banner.text}</span>
-            <button
-              type="button"
-              onClick={() => setBanner(null)}
-              aria-label="Dismiss message"
-              className="p-0.5 opacity-75 hover:opacity-100"
+        <AnimatePresence initial={false}>
+          {banner && (
+            <m.div
+              key={banner.text}
+              role={banner.type === 'error' ? 'alert' : 'status'}
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: 'auto' }}
+              exit={{ opacity: 0, height: 0 }}
+              transition={{ duration: 0.25 }}
+              className={`overflow-hidden border-b ${
+                banner.type === 'error'
+                  ? 'bg-red-50/90 dark:bg-red-950/50 border-red-200 dark:border-red-900 text-red-800 dark:text-red-300'
+                  : 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-200 dark:border-emerald-900 text-emerald-800 dark:text-emerald-300'
+              }`}
             >
-              <X className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
+              <div className="px-4 lg:px-8 py-2.5 text-xs flex items-center justify-between gap-4">
+                <span>{banner.text}</span>
+                <button type="button" onClick={() => setBanner(null)} aria-label="Dismiss message" className="p-0.5 opacity-75 hover:opacity-100">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            </m.div>
+          )}
+        </AnimatePresence>
 
         {/* Viewport Content */}
-        <main className="flex-1 p-4 lg:p-8 max-w-[1440px] w-full mx-auto">
+        <main className="flex-1 p-4 lg:p-8 pb-28 lg:pb-8 max-w-[1440px] w-full mx-auto">
           {loadingData && !data ? (
-            <div className="space-y-4 animate-pulse" aria-busy="true">
-              <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded" />
-              <div className="grid grid-cols-2 lg:grid-cols-6 gap-4">
-                {Array.from({ length: 6 }).map((_, i) => (
-                  <div key={i} className="h-24 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-                ))}
-              </div>
-              <div className="h-72 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-            </div>
+            <PageSkeleton />
           ) : data ? (
-            <Suspense
-              fallback={
-                <div className="space-y-4 animate-pulse" aria-busy="true">
-                  <div className="h-8 w-64 bg-slate-200 dark:bg-slate-800 rounded" />
-                  <div className="h-72 bg-slate-200 dark:bg-slate-800 rounded-lg" />
-                </div>
-              }
-            >
+            <Suspense fallback={<PageSkeleton />}>
+              <PageTransition pageKey={activeTab}>
               {activeTab === 'dashboard' && (
                 <DashboardView
                   accounts={filteredAccounts}
@@ -900,10 +891,51 @@ export default function App() {
                   }}
                 />
               )}
+              </PageTransition>
             </Suspense>
           ) : null}
         </main>
       </div>
+
+      {/* Mobile bottom tab bar: the four most-used pages + menu */}
+      <nav
+        aria-label="Quick pages"
+        className="lg:hidden fixed bottom-0 inset-x-0 z-40 lfx-glass border-x-0 border-b-0 lfx-safe-bottom"
+      >
+        <ul className="grid grid-cols-5">
+          {MOBILE_TABS.map((key) => {
+            const item = NAV_ITEMS.find((n) => n.key === key)!;
+            const Icon = item.icon;
+            const active = activeTab === key;
+            return (
+              <li key={key}>
+                <button
+                  type="button"
+                  onClick={() => navigateTo(key)}
+                  aria-current={active ? 'page' : undefined}
+                  className={`relative w-full flex flex-col items-center gap-0.5 pt-2.5 pb-1.5 text-[10px] font-medium ${
+                    active ? 'text-blue-600 dark:text-blue-300' : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {active && <m.span layoutId="tab-dot" className="absolute top-0 h-[3px] w-8 rounded-full bg-gradient-to-r from-blue-500 to-aqua-500" />}
+                  <Icon className="w-5 h-5" aria-hidden="true" />
+                  <span>{item.label.replace('Trade ', '')}</span>
+                </button>
+              </li>
+            );
+          })}
+          <li>
+            <button
+              type="button"
+              onClick={() => setMobileNavOpen(true)}
+              className="w-full flex flex-col items-center gap-0.5 pt-2.5 pb-1.5 text-[10px] font-medium text-slate-500 dark:text-slate-400"
+            >
+              <Menu className="w-5 h-5" aria-hidden="true" />
+              <span>More</span>
+            </button>
+          </li>
+        </ul>
+      </nav>
 
       {/* Trade Detail & Journal Drawer */}
       <TradeDetailDrawer

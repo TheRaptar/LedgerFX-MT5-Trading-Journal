@@ -3,22 +3,24 @@ import type { Freshness } from '../../shared/insights.ts';
 
 export function useChartTheme(isDark: boolean) {
   return {
-    grid: isDark ? '#1e293b' : '#e2e8f0',
-    tick: isDark ? '#94a3b8' : '#64748b',
-    surface: isDark ? '#0f172a' : '#ffffff',
-    border: isDark ? '#334155' : '#e2e8f0',
-    text: isDark ? '#f1f5f9' : '#0f172a',
+    grid: isDark ? 'rgba(140,160,230,0.12)' : 'rgba(30,50,120,0.09)',
+    tick: isDark ? '#8f9bb3' : '#667290',
+    surface: isDark ? '#0f1628' : '#ffffff',
+    border: isDark ? '#1c2542' : '#dce2ee',
+    text: isDark ? '#eaeef6' : '#0f1628',
     tooltip: {
-      backgroundColor: isDark ? '#0f172a' : '#ffffff',
-      borderColor: isDark ? '#334155' : '#e2e8f0',
-      borderRadius: '8px',
+      backgroundColor: isDark ? 'rgba(12,18,36,0.92)' : 'rgba(255,255,255,0.94)',
+      borderColor: isDark ? 'rgba(140,160,230,0.25)' : 'rgba(30,50,120,0.14)',
+      borderRadius: '12px',
       fontSize: '12px',
-      color: isDark ? '#f1f5f9' : '#0f172a',
+      color: isDark ? '#eaeef6' : '#0f1628',
+      boxShadow: '0 12px 30px -12px rgba(10,20,60,0.45)',
+      backdropFilter: 'blur(8px)',
     } as React.CSSProperties,
   };
 }
 
-export const COLORS = { win: '#16a34a', loss: '#dc2626', accent: '#2563eb', amber: '#d97706' } as const;
+export const COLORS = { win: '#10b981', loss: '#f43f5e', accent: '#4a6efb', amber: '#f59e0b', aqua: '#19bfdc' } as const;
 
 export function Card({
   title,
@@ -36,11 +38,14 @@ export function Card({
   return (
     <section
       aria-label={title}
-      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl p-5 ${className}`}
+      className={`bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-5 sm:p-6 ${className}`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2 mb-4">
+      <div className="flex flex-wrap items-start justify-between gap-2 mb-5">
         <div className="min-w-0">
-          <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">{title}</h2>
+          <h2 className="font-display text-[15px] font-semibold text-slate-900 dark:text-slate-50 flex items-center gap-2">
+            <span aria-hidden="true" className="inline-block w-1 h-4 rounded-full bg-gradient-to-b from-blue-500 to-aqua-500" />
+            {title}
+          </h2>
           {subtitle && <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{subtitle}</p>}
         </div>
         {action}
@@ -65,7 +70,7 @@ export function SegmentedControl<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="inline-flex rounded-lg border border-slate-200 dark:border-slate-700 p-0.5 bg-slate-50 dark:bg-slate-950"
+      className="inline-flex rounded-xl border border-slate-200 dark:border-slate-700/70 p-0.5 bg-slate-100/70 dark:bg-slate-950/60"
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -76,9 +81,9 @@ export function SegmentedControl<T extends string>({
             role="radio"
             aria-checked={active}
             onClick={() => onChange(o.value)}
-            className={`px-2.5 py-1 text-[11px] font-medium rounded-md transition-colors ${
+            className={`px-3 py-1 text-[11px] font-medium rounded-[10px] transition-all ${
               active
-                ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 shadow-sm'
+                ? 'bg-white dark:bg-blue-500/20 text-slate-900 dark:text-blue-100 shadow-sm ring-1 ring-slate-900/5 dark:ring-blue-400/30'
                 : 'text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-200'
             }`}
           >
@@ -141,7 +146,7 @@ export function FreshnessChip({ name, level, label }: { name: string; level: Fre
       <span
         aria-hidden="true"
         className={`w-1.5 h-1.5 rounded-full ${
-          level === 'live' ? 'bg-emerald-500' : level === 'recent' ? 'bg-amber-500' : level === 'stale' ? 'bg-red-500' : 'bg-slate-400'
+          level === 'live' ? 'lfx-pulse-dot text-emerald-500 bg-emerald-500' : level === 'recent' ? 'bg-amber-500' : level === 'stale' ? 'bg-red-500' : 'bg-slate-400'
         }`}
       />
       <span className="truncate max-w-[140px]">{name}</span>

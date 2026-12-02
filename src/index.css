@@ -1,46 +1,322 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+/*
+ * LedgerFX design system — "Meridian".
+ * Deep ink neutrals with a cobalt accent and an aqua light. Every page already uses the slate/blue utility
+ * classes, so remapping those scales here re-skins the whole app while keeping each component's behaviour.
+ */
+@theme {
+  --font-display: 'Sora', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Hanken Grotesk', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+
+  /* Ink neutrals (cool, very slightly blue) */
+  --color-slate-50: #f4f6fb;
+  --color-slate-100: #eaeef6;
+  --color-slate-200: #dce2ee;
+  --color-slate-300: #c3cbdd;
+  --color-slate-400: #8f9bb3;
+  --color-slate-500: #667290;
+  --color-slate-600: #4b5673;
+  --color-slate-700: #333e5c;
+  --color-slate-800: #1c2542;
+  --color-slate-900: #0f1628;
+  --color-slate-950: #070b17;
+
+  /* Cobalt accent */
+  --color-blue-50: #eef3ff;
+  --color-blue-100: #dde7ff;
+  --color-blue-200: #bfd0ff;
+  --color-blue-300: #93aeff;
+  --color-blue-400: #6b8cff;
+  --color-blue-500: #4a6efb;
+  --color-blue-600: #3556f0;
+  --color-blue-700: #2a44d1;
+  --color-blue-800: #2638a6;
+  --color-blue-900: #1f2f7a;
+  --color-blue-950: #141e4d;
+
+  --color-aqua-400: #3fd8f0;
+  --color-aqua-500: #19bfdc;
+}
+
 @layer base {
   :root {
-    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-    --font-sans: 'Public Sans', system-ui, -apple-system, sans-serif;
-    --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
+    --lfx-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --lfx-win: #16a34a;
+    --lfx-loss: #dc2626;
+    --lfx-glow: 53 86 240;
+    --lfx-aqua: 25 191 220;
+    --lfx-surface-border: rgba(15, 23, 42, 0.09);
+    --lfx-surface-shadow: 0 1px 0 rgba(255, 255, 255, 0.9) inset, 0 10px 32px -16px rgba(30, 50, 120, 0.28);
+  }
+
+  .dark {
+    --lfx-win: #34d399;
+    --lfx-loss: #f87171;
+    --lfx-surface-border: rgba(140, 160, 230, 0.14);
+    --lfx-surface-shadow: 0 1px 0 rgba(180, 200, 255, 0.06) inset, 0 18px 40px -20px rgba(0, 0, 0, 0.7);
   }
 
   html {
     font-family: var(--font-sans);
     scroll-behavior: smooth;
+    -webkit-tap-highlight-color: transparent;
   }
 
-  html.font-size-sm {
-    font-size: 14px;
-  }
-
-  html.font-size-md {
-    font-size: 15px;
-  }
-
-  html.font-size-lg {
-    font-size: 17px;
-  }
+  html.font-size-sm { font-size: 14px; }
+  html.font-size-md { font-size: 15px; }
+  html.font-size-lg { font-size: 17px; }
 
   h1, h2, h3, h4, .font-display {
     font-family: var(--font-display);
+    letter-spacing: -0.015em;
   }
 
-  code, pre, .font-mono {
-    font-family: var(--font-mono);
+  code, pre, .font-mono { font-family: var(--font-mono); }
+
+  :focus-visible {
+    outline: 2px solid rgb(var(--lfx-glow));
+    outline-offset: 2px;
   }
+
+  ::selection { background: rgb(var(--lfx-glow) / 0.28); }
 }
 
-.tabular-nums {
-  font-variant-numeric: tabular-nums;
+/* ---------- Atmosphere: fixed ambient light behind every page ---------- */
+body {
+  position: relative;
+  min-height: 100vh;
+  transition: background-color 0.45s var(--lfx-ease), color 0.45s var(--lfx-ease);
 }
 
-.text-balance {
-  text-wrap: balance;
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(900px 520px at 8% -6%, rgb(var(--lfx-glow) / 0.10), transparent 62%),
+    radial-gradient(760px 480px at 96% 4%, rgb(var(--lfx-aqua) / 0.08), transparent 60%),
+    radial-gradient(900px 600px at 50% 112%, rgb(var(--lfx-glow) / 0.07), transparent 65%);
 }
+
+.dark body::before,
+html.dark body::before {
+  background:
+    radial-gradient(900px 540px at 6% -8%, rgb(var(--lfx-glow) / 0.22), transparent 62%),
+    radial-gradient(760px 480px at 98% 2%, rgb(var(--lfx-aqua) / 0.12), transparent 60%),
+    radial-gradient(900px 620px at 50% 115%, rgb(var(--lfx-glow) / 0.14), transparent 65%);
+}
+
+/* ---------- Surfaces: every existing white/dark card becomes a glass panel ---------- */
+.bg-white.border.rounded-xl,
+.bg-white.border.rounded-lg,
+.bg-white.border.rounded-2xl {
+  background: rgba(255, 255, 255, 0.86);
+  border-color: var(--lfx-surface-border);
+  box-shadow: var(--lfx-surface-shadow);
+  transition: border-color 0.25s var(--lfx-ease), box-shadow 0.25s var(--lfx-ease), transform 0.25s var(--lfx-ease);
+}
+
+.dark .bg-white.border.rounded-xl,
+.dark .bg-white.border.rounded-lg,
+.dark .bg-white.border.rounded-2xl {
+  background: linear-gradient(180deg, rgba(26, 36, 68, 0.62), rgba(14, 21, 40, 0.78));
+}
+
+.bg-white.border.rounded-xl:hover,
+.bg-white.border.rounded-lg:hover {
+  border-color: rgb(var(--lfx-glow) / 0.3);
+}
+
+/* Tables read as part of the panel, with refined headers */
+table thead {
+  letter-spacing: 0.01em;
+}
+
+table thead tr,
+table thead.bg-slate-50 {
+  background: rgb(var(--lfx-glow) / 0.045);
+}
+
+.dark table thead.bg-slate-950,
+.dark table thead.dark\:bg-slate-950 {
+  background: rgba(8, 12, 26, 0.55);
+}
+
+table tbody tr {
+  transition: background-color 0.18s var(--lfx-ease);
+}
+
+/* Form controls: consistent radius, glow focus */
+input:not([type='checkbox']):not([type='radio']):not([type='range']),
+select,
+textarea {
+  transition: border-color 0.2s var(--lfx-ease), box-shadow 0.2s var(--lfx-ease), background-color 0.2s;
+}
+
+input:not([type='checkbox']):not([type='radio']):not([type='range']):focus,
+select:focus,
+textarea:focus {
+  outline: none;
+  border-color: rgb(var(--lfx-glow) / 0.7);
+  box-shadow: 0 0 0 3px rgb(var(--lfx-glow) / 0.18);
+}
+
+button:not(:disabled) {
+  transition: background-color 0.18s var(--lfx-ease), color 0.18s var(--lfx-ease), border-color 0.18s, box-shadow 0.18s, transform 0.18s var(--lfx-ease);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.975);
+}
+
+/* Primary buttons (slate-900 on light, blue-600 on dark) get a cobalt sheen */
+button.bg-slate-900,
+a.bg-slate-900 {
+  background-image: linear-gradient(135deg, rgb(var(--lfx-glow)), #5f7dff 60%, rgb(var(--lfx-aqua)) 140%);
+  background-color: rgb(var(--lfx-glow));
+  box-shadow: 0 6px 18px -8px rgb(var(--lfx-glow) / 0.7), 0 1px 0 rgba(255, 255, 255, 0.25) inset;
+  color: #fff;
+}
+
+button.bg-slate-900:hover:not(:disabled) {
+  filter: brightness(1.08);
+  box-shadow: 0 10px 24px -10px rgb(var(--lfx-glow) / 0.85), 0 1px 0 rgba(255, 255, 255, 0.3) inset;
+}
+
+/* Scrollbars */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--lfx-glow) / 0.28) transparent;
+}
+
+.tabular-nums { font-variant-numeric: tabular-nums; }
+.text-balance { text-wrap: balance; }
+
+/* ---------- Reusable premium utilities ---------- */
+.lfx-glass {
+  background: rgba(255, 255, 255, 0.72);
+  -webkit-backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(18px) saturate(1.4);
+  border: 1px solid var(--lfx-surface-border);
+}
+
+.dark .lfx-glass {
+  background: rgba(12, 18, 36, 0.66);
+}
+
+.lfx-gradient-text {
+  background: linear-gradient(120deg, rgb(var(--lfx-glow)), rgb(var(--lfx-aqua)));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.dark .lfx-gradient-text {
+  background-image: linear-gradient(120deg, #8ea6ff, #5fe0f5);
+}
+
+.lfx-hairline {
+  background: linear-gradient(90deg, transparent, rgb(var(--lfx-glow) / 0.45), rgb(var(--lfx-aqua) / 0.4), transparent);
+  height: 1px;
+}
+
+/* Loading skeleton shimmer */
+.lfx-skeleton {
+  position: relative;
+  overflow: hidden;
+  background: rgb(var(--lfx-glow) / 0.08);
+  border-radius: 0.75rem;
+}
+
+.lfx-skeleton::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.45), transparent);
+  animation: lfx-shimmer 1.5s infinite;
+}
+
+.dark .lfx-skeleton::after {
+  background: linear-gradient(90deg, transparent, rgba(150, 170, 255, 0.12), transparent);
+}
+
+@keyframes lfx-shimmer { to { transform: translateX(100%); } }
+
+/* Live status pulse (sync / freshness indicators) */
+.lfx-pulse-dot { position: relative; }
+.lfx-pulse-dot::after {
+  content: '';
+  position: absolute;
+  inset: -3px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0.35;
+  animation: lfx-ping 1.8s cubic-bezier(0, 0, 0.2, 1) infinite;
+}
+
+@keyframes lfx-ping {
+  0% { transform: scale(0.6); opacity: 0.5; }
+  80%, 100% { transform: scale(1.8); opacity: 0; }
+}
+
+/* ---------- 3D scene primitives (CSS 3D, GPU composited) ---------- */
+.lfx-scene {
+  perspective: 1100px;
+  perspective-origin: 50% 40%;
+}
+
+.lfx-stage {
+  position: relative;
+  transform-style: preserve-3d;
+  will-change: transform;
+}
+
+.lfx-cuboid {
+  position: absolute;
+  transform-style: preserve-3d;
+}
+
+.lfx-cuboid i {
+  position: absolute;
+  display: block;
+}
+
+@keyframes lfx-float {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -10px, 0); }
+}
+
+@keyframes lfx-grow {
+  from { transform: scaleY(0.001); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes lfx-drift {
+  from { transform: translate3d(0, 0, 0) rotate(0deg); }
+  to { transform: translate3d(14px, -18px, 0) rotate(8deg); }
+}
+
+@keyframes lfx-sheen {
+  from { background-position: -200% 0; }
+  to { background-position: 200% 0; }
+}
+
+/* Theme switch cross-fade (applied briefly by the app when the theme changes) */
+html.lfx-theme-transition,
+html.lfx-theme-transition *,
+html.lfx-theme-transition *::before,
+html.lfx-theme-transition *::after {
+  transition: background-color 0.45s var(--lfx-ease), border-color 0.45s var(--lfx-ease), color 0.35s var(--lfx-ease), fill 0.35s, stroke 0.35s, box-shadow 0.45s !important;
+}
+
+/* Safe-area padding for the mobile tab bar */
+.lfx-safe-bottom { padding-bottom: max(env(safe-area-inset-bottom), 0.4rem); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
@@ -49,4 +325,25 @@
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+@keyframes lfx-rise {
+  from { transform: scale3d(1, 1, 0.001); }
+  to { transform: scale3d(1, 1, 1); }
+}
+
+@keyframes lfx-sway {
+  0%, 100% { transform: rotateX(56deg) rotateZ(-34deg); }
+  50% { transform: rotateX(56deg) rotateZ(-26deg); }
+}
+
+/* Page titles share one weight/tracking across every view */
+main h1.font-display {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+}
+
+/* Header rule under each page title picks up the brand light */
+main header.border-b, main > div > div.border-b:first-child {
+  border-image: linear-gradient(90deg, rgb(var(--lfx-glow) / 0.45), rgb(var(--lfx-aqua) / 0.25), transparent) 1;
 }

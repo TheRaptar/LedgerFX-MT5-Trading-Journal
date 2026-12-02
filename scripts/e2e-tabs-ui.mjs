@@ -42,6 +42,8 @@ try {
     ['mobile', { viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true }, '91000222'],
   ]) {
     const ctx = await browser.newContext(opts);
+    // Headless CI boxes report few cores, which (correctly) switches the UI to its flat low-power mode; CORES=8 shows the 3D scenes.
+    if (process.env.CORES) await ctx.addInitScript((n) => Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => n }), Number(process.env.CORES));
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(e.message));
@@ -76,7 +78,7 @@ try {
       await page.goto(`${BASE}/#/${key}`);
       await page.reload();
       await page.getByRole('heading', { level: 1 }).first().waitFor({ timeout: 15000 });
-      await page.waitForTimeout(400);
+      await page.waitForTimeout(key === 'dashboard' ? 2200 : 600); // let entrance animations (3D towers, number counters) finish
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth > window.innerWidth + 1);
       check(!overflow, `${label}: ${name} has no horizontal page scroll`);
       await page.screenshot({ path: `${SHOTS}/${label}-${key}.png`, fullPage: true });

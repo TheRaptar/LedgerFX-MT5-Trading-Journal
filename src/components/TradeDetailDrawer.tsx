@@ -1,5 +1,6 @@
 import { TradeScreenshots } from './TradeScreenshots.tsx';
 import React, { useEffect, useState } from 'react';
+import { m } from 'motion/react';
 import { X, Save, Lock } from 'lucide-react';
 import type { ClosedTrade, TradeJournalEntry, UserSettings } from '../shared/types.ts';
 import {
@@ -122,14 +123,22 @@ export function TradeDetailDrawer({
         : 'text-slate-700 dark:text-slate-300';
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/40"
+    <m.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      transition={{ duration: 0.2 }}
+      className="fixed inset-0 z-50 flex justify-end bg-slate-950/50 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="trade-drawer-title"
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full overflow-y-auto flex flex-col">
+      <m.div
+        initial={{ x: 48, opacity: 0 }}
+        animate={{ x: 0, opacity: 1 }}
+        transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+        className="relative z-10 w-full max-w-2xl bg-white dark:bg-slate-900 border-l border-slate-200 dark:border-slate-800 h-full overflow-y-auto flex flex-col shadow-2xl"
+      >
         {/* Header */}
         <div className="sticky top-0 z-10 flex items-center justify-between px-6 py-4 bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800">
           <div>
@@ -460,7 +469,7 @@ export function TradeDetailDrawer({
             </div>
           </form>
         </div>
-      </div>
-    </div>
+      </m.div>
+    </m.div>
   );
 }
