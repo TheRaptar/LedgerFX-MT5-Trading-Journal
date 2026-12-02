@@ -143,8 +143,12 @@ export function DashboardCharts({ metrics, closedTrades, settings, onNavigate }:
               <AreaChart data={curve} margin={{ top: 10, right: 12, left: 4, bottom: 0 }}>
                 <defs>
                   <linearGradient id="eqFill" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="5%" stopColor={COLORS.accent} stopOpacity={0.22} />
-                    <stop offset="95%" stopColor={COLORS.accent} stopOpacity={0.01} />
+                    <stop offset="5%" stopColor={COLORS.accent} stopOpacity={0.34} />
+                    <stop offset="95%" stopColor={COLORS.aqua} stopOpacity={0.01} />
+                  </linearGradient>
+                  <linearGradient id="eqStroke" x1="0" y1="0" x2="1" y2="0">
+                    <stop offset="0%" stopColor={COLORS.accent} />
+                    <stop offset="100%" stopColor={COLORS.aqua} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke={th.grid} vertical={false} />
@@ -171,7 +175,7 @@ export function DashboardCharts({ metrics, closedTrades, settings, onNavigate }:
                   }}
                 />
                 {view === 'equity' ? (
-                  <Area type="monotone" dataKey="equity" stroke={COLORS.accent} strokeWidth={2} fill="url(#eqFill)" dot={renderDot} activeDot={{ r: 5 }} />
+                  <Area type="monotone" dataKey="equity" stroke="url(#eqStroke)" strokeWidth={2.5} fill="url(#eqFill)" animationDuration={1100} animationEasing="ease-out" dot={renderDot} activeDot={{ r: 5 }} />
                 ) : (
                   <Area type="monotone" dataKey="drawdownPct" stroke={COLORS.loss} strokeWidth={2} fill={COLORS.loss} fillOpacity={0.14} />
                 )}

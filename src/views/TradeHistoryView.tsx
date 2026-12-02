@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { SidePill } from '../components/fx/SidePill.tsx';
 import {
   ArrowUpDown,
   ChevronDown,
@@ -166,14 +167,8 @@ export function TradeHistoryView({
                     <tr key={`${p.accountId}-${p.ticket}`} className="text-slate-800 dark:text-slate-200">
                       <td className="py-2 px-4 font-mono tabular-nums">#{p.ticket}</td>
                       <td className="py-2 px-3 font-semibold">{p.symbol}</td>
-                      <td
-                        className={`py-2 px-3 font-medium ${
-                          p.direction === 'BUY'
-                            ? 'text-emerald-700 dark:text-emerald-400'
-                            : 'text-red-700 dark:text-red-400'
-                        }`}
-                      >
-                        {p.direction}
+                      <td className="py-2 px-3">
+                        <SidePill side={p.direction} />
                       </td>
                       <td className="py-2 px-3 font-mono tabular-nums text-right">{p.volume.toFixed(2)}</td>
                       <td className="py-2 px-3 font-mono tabular-nums text-right">{p.openPrice}</td>
@@ -186,7 +181,7 @@ export function TradeHistoryView({
                       </td>
                       <td
                         className={`py-2 px-4 font-mono tabular-nums text-right font-semibold ${
-                          net >= 0 ? 'text-emerald-700 dark:text-emerald-400' : 'text-red-700 dark:text-red-400'
+                          net >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
                         }`}
                       >
                         {formatCurrency(net, settings, { signed: true })}
@@ -323,14 +318,8 @@ export function TradeHistoryView({
                               </div>
                             )}
                           </td>
-                          <td
-                            className={`py-2.5 px-3 font-medium ${
-                              t.direction === 'BUY'
-                                ? 'text-emerald-700 dark:text-emerald-400'
-                                : 'text-red-700 dark:text-red-400'
-                            }`}
-                          >
-                            {t.direction}
+                          <td className="py-2.5 px-3">
+                            <SidePill side={t.direction} />
                           </td>
                           <td className="py-2.5 px-3 font-mono tabular-nums text-right">
                             {t.totalVolume.toFixed(2)}
@@ -365,9 +354,9 @@ export function TradeHistoryView({
                           <td
                             className={`py-2.5 px-4 font-mono tabular-nums text-right font-semibold ${
                               t.netProfit > 0
-                                ? 'text-emerald-700 dark:text-emerald-400'
+                                ? 'text-emerald-600 dark:text-emerald-400'
                                 : t.netProfit < 0
-                                  ? 'text-red-700 dark:text-red-400'
+                                  ? 'text-rose-600 dark:text-rose-400'
                                   : 'text-slate-600 dark:text-slate-400'
                             }`}
                           >

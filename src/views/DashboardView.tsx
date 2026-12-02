@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense, lazy } from 'react';
 import { ArrowUpRight, AlertTriangle, CalendarClock } from 'lucide-react';
 import type {
   ClosedTrade,
@@ -18,6 +18,10 @@ import { FreshnessChip } from '../components/dashboard/primitives.tsx';
 import { PropFirmTracker } from '../components/dashboard/PropFirmTracker.tsx';
 import { dataFreshness, periodSnapshot } from '../shared/insights.ts';
 import { monthBounds, todayIso, weekBounds } from '../shared/dateUtils.ts';
+import { AnimatedValue } from '../components/fx/AnimatedValue.tsx';
+import { TiltCard } from '../components/fx/TiltCard.tsx';
+import { Stagger, StaggerItem } from '../components/fx/motionKit.tsx';
+const TradeSkyline = lazy(() => import('../components/fx/TradeSkyline.tsx').then((m) => ({ default: m.TradeSkyline })));
 
 interface DashboardViewProps {
   accounts: MT5Account[];
@@ -69,9 +73,9 @@ export function DashboardView({
       subtext: `${metrics.totalTrades} closed trades · ${formatCurrency(metrics.totalCosts, settings)} fees`,
       tone:
         metrics.totalNetProfit.value > 0
-          ? 'text-emerald-700 dark:text-emerald-400'
+          ? 'text-emerald-600 dark:text-emerald-400'
           : metrics.totalNetProfit.value < 0
-            ? 'text-red-700 dark:text-red-400'
+            ? 'text-rose-600 dark:text-rose-400'
             : 'text-slate-900 dark:text-slate-100',
     },
     {
@@ -84,19 +88,19 @@ export function DashboardView({
       subtext: `Avg Win ${formatCurrency(metrics.avgWin, settings)} / Loss ${formatCurrency(metrics.avgLoss, settings)}`,
       tone:
         metrics.profitFactor.value >= 1.5
-          ? 'text-emerald-700 dark:text-emerald-400'
+          ? 'text-emerald-600 dark:text-emerald-400'
           : metrics.profitFactor.value >= 1
             ? 'text-slate-900 dark:text-slate-100'
-            : 'text-red-700 dark:text-red-400',
+            : 'text-rose-600 dark:text-rose-400',
     },
     {
       metric: metrics.expectancy,
       subtext: `Avg duration ${formatDuration(metrics.avgDurationMinutes)}`,
       tone:
         metrics.expectancy.value > 0
-          ? 'text-emerald-700 dark:text-emerald-400'
+          ? 'text-emerald-600 dark:text-emerald-400'
           : metrics.expectancy.value < 0
-            ? 'text-red-700 dark:text-red-400'
+            ? 'text-rose-600 dark:text-rose-400'
             : 'text-slate-900 dark:text-slate-100',
     },
     {
@@ -104,9 +108,9 @@ export function DashboardView({
       subtext: `Total ${metrics.totalR.formatted} earned`,
       tone:
         metrics.averageR.value > 0
-          ? 'text-emerald-700 dark:text-emerald-400'
+          ? 'text-emerald-600 dark:text-emerald-400'
           : metrics.averageR.value < 0
-            ? 'text-red-700 dark:text-red-400'
+            ? 'text-rose-600 dark:text-rose-400'
             : 'text-slate-900 dark:text-slate-100',
     },
     {
@@ -114,83 +118,132 @@ export function DashboardView({
       subtext: metrics.maxDrawdownPeriod
         ? `${metrics.maxDrawdownPeriod.peakDate} → ${metrics.maxDrawdownPeriod.troughDate}`
         : 'Peak-to-trough equity',
-      tone: 'text-red-700 dark:text-red-400',
+      tone: 'text-rose-600 dark:text-rose-400',
     },
   ];
 
   return (
     <div className="space-y-6">
-      {/* Header: scope, balances, data freshness */}
-      <div className="flex flex-wrap items-end justify-between gap-4 pb-4 border-b border-slate-200 dark:border-slate-800">
-        <div className="min-w-0">
-          <h1 className="font-display text-2xl font-bold text-slate-900 dark:text-slate-100 text-balance">
-            Performance Overview
-          </h1>
-          <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-            {accounts.length} linked MT5 {accounts.length === 1 ? 'account' : 'accounts'} · Balance{' '}
-            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
-              {formatCurrency(totalBalance, settings)}
-            </span>{' '}
-            · Equity{' '}
-            <span className="font-mono tabular-nums font-medium text-slate-800 dark:text-slate-200">
-              {formatCurrency(totalEquity, settings)}
-            </span>{' '}
-            · Unrealised{' '}
-            <span
-              className={`font-mono tabular-nums font-medium ${
-                metrics.unrealisedOpenPL >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-red-700 dark:text-red-400'
-              }`}
-            >
-              {formatCurrency(metrics.unrealisedOpenPL, settings, { signed: true })}
-            </span>
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2" aria-label="Data freshness per account">
-          {accounts.map((a) => {
-            const f = dataFreshness(a.lastSyncUtc);
-            return <FreshnessChip key={a.id} name={a.friendlyName} level={f.level} label={f.label} />;
-          })}
-        </div>
-      </div>
-
-      {/* Period snapshots */}
-      <section aria-label="Today, this week and this month" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-        {snapshots.map(({ label, snap }) => (
-          <div
-            key={label}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl px-4 py-3 flex items-center justify-between gap-3"
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
-                <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
-                {label}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
-                {snap.trades} trade{snap.trades === 1 ? '' : 's'}
-                {snap.trades > 0 ? ` · ${snap.winRatePct}% win` : ''}
+      {/* Hero: balances on the left, the newest real trades as a 3D skyline on the right */}
+      <section
+        aria-label="Account overview"
+        className="relative overflow-hidden rounded-3xl border border-slate-900/5 dark:border-white/10 bg-gradient-to-br from-white via-blue-50/70 to-white dark:from-slate-900 dark:via-blue-950/50 dark:to-slate-900 shadow-[0_30px_80px_-40px_rgba(53,86,240,0.45)]"
+      >
+        <div aria-hidden="true" className="pointer-events-none absolute -top-24 -right-16 w-96 h-96 rounded-full bg-blue-500/15 dark:bg-blue-500/20 blur-3xl" />
+        <div aria-hidden="true" className="pointer-events-none absolute -bottom-32 left-1/3 w-96 h-72 rounded-full bg-aqua-500/10 dark:bg-aqua-500/15 blur-3xl" />
+        <div className="relative grid grid-cols-1 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] gap-2 p-6 sm:p-8">
+          <div className="min-w-0 flex flex-col justify-between gap-6">
+            <div>
+              <h1 className="font-display text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900 dark:text-white text-balance">
+                Performance Overview
+              </h1>
+              <p className="text-sm text-slate-500 dark:text-slate-400 mt-1.5">
+                {accounts.length} linked MT5 {accounts.length === 1 ? 'account' : 'accounts'}
+                {lastTradeIso ? ` · latest closed trade ${lastTradeIso.slice(0, 10)}` : ''}
               </p>
             </div>
-            <p
-              className={`font-mono tabular-nums text-lg font-semibold ${
-                snap.net > 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : snap.net < 0
-                    ? 'text-red-700 dark:text-red-400'
-                    : 'text-slate-500 dark:text-slate-400'
-              }`}
-            >
-              {snap.trades === 0 ? '—' : formatCurrency(snap.net, settings, { signed: true })}
-            </p>
+
+            <dl className="grid grid-cols-2 gap-x-6 gap-y-4">
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Balance</dt>
+                <dd className="font-display text-2xl sm:text-[1.7rem] font-semibold tabular-nums text-slate-900 dark:text-white">
+                  <AnimatedValue text={formatCurrency(totalBalance, settings)} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Equity</dt>
+                <dd className="font-display text-2xl sm:text-[1.7rem] font-semibold tabular-nums text-slate-900 dark:text-white">
+                  <AnimatedValue text={formatCurrency(totalEquity, settings)} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Unrealised P/L</dt>
+                <dd
+                  className={`font-mono tabular-nums text-base font-semibold ${
+                    metrics.unrealisedOpenPL >= 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'
+                  }`}
+                >
+                  <AnimatedValue text={formatCurrency(metrics.unrealisedOpenPL, settings, { signed: true })} />
+                </dd>
+              </div>
+              <div>
+                <dt className="text-xs text-slate-500 dark:text-slate-400">Net realised P/L</dt>
+                <dd
+                  className={`font-mono tabular-nums text-base font-semibold ${
+                    metrics.totalNetProfit.value > 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : metrics.totalNetProfit.value < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-slate-700 dark:text-slate-200'
+                  }`}
+                >
+                  <AnimatedValue text={metrics.totalNetProfit.formatted} />
+                </dd>
+              </div>
+            </dl>
+
+            <div className="flex flex-wrap items-center gap-2" aria-label="Data freshness per account">
+              {accounts.map((a) => {
+                const f = dataFreshness(a.lastSyncUtc);
+                return <FreshnessChip key={a.id} name={a.friendlyName} level={f.level} label={f.label} />;
+              })}
+            </div>
           </div>
-        ))}
+
+          <Suspense fallback={<div className="lfx-skeleton h-[270px] sm:h-[300px]" />}>
+            {closedTrades.length > 0 ? (
+              <TradeSkyline trades={closedTrades} settings={settings} onSelectTrade={onSelectTrade} />
+            ) : (
+              <div className="h-[200px] lg:h-[300px] flex flex-col items-center justify-center gap-4 text-center px-6">
+                <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xs">
+                  Your newest closed trades will rise here as a 3D skyline once an account has synchronised.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => onNavigate('accounts:link')}
+                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white"
+                >
+                  Connect an MT5 account
+                </button>
+              </div>
+            )}
+          </Suspense>
+        </div>
       </section>
-      {lastTradeIso && (
-        <p className="-mt-3 text-[11px] text-slate-500 dark:text-slate-400">
-          Latest closed trade: {lastTradeIso.slice(0, 10)} · times shown in {tz}
-        </p>
-      )}
+
+      {/* Period snapshots */}
+      <Stagger as="section" className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+        {snapshots.map(({ label, snap }) => (
+          <StaggerItem key={label}>
+            <TiltCard max={4} className="rounded-2xl">
+              <div className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl px-5 py-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-medium text-slate-500 dark:text-slate-400 flex items-center gap-1.5">
+                    <CalendarClock className="w-3.5 h-3.5" aria-hidden="true" />
+                    {label}
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-0.5">
+                    {snap.trades} trade{snap.trades === 1 ? '' : 's'}
+                    {snap.trades > 0 ? ` · ${snap.winRatePct}% win` : ''}
+                  </p>
+                </div>
+                <p
+                  className={`font-display tabular-nums text-xl font-semibold ${
+                    snap.net > 0
+                      ? 'text-emerald-600 dark:text-emerald-400'
+                      : snap.net < 0
+                        ? 'text-rose-600 dark:text-rose-400'
+                        : 'text-slate-500 dark:text-slate-400'
+                  }`}
+                >
+                  {snap.trades === 0 ? '—' : <AnimatedValue text={formatCurrency(snap.net, settings, { signed: true })} />}
+                </p>
+              </div>
+            </TiltCard>
+          </StaggerItem>
+        ))}
+      </Stagger>
+      <p className="-mt-3 text-[11px] text-slate-500 dark:text-slate-400">Times shown in {tz}</p>
 
       {/* Sync / Historical Limit Notices */}
       {activeSyncNotices.length > 0 && (
@@ -214,27 +267,25 @@ export function DashboardView({
 
       {/* Primary KPI Grid */}
       <section aria-label="Key trading performance metrics">
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+        <Stagger className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-6 gap-4" gap={0.06}>
           {kpiCards.map((card) => (
-            <div
-              key={card.metric.label}
-              className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-4 flex flex-col justify-between"
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">
-                  {card.metric.label}
-                </span>
-                <MetricTooltip metric={card.metric} />
-              </div>
-              <p className={`font-mono tabular-nums text-lg font-semibold mt-2 ${card.tone}`}>
-                {card.metric.formatted}
-              </p>
-              <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-1.5 truncate">
-                {card.subtext}
-              </p>
-            </div>
+            <StaggerItem key={card.metric.label}>
+              <TiltCard className="rounded-2xl h-full">
+                <div className="relative h-full bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl p-4 flex flex-col justify-between overflow-hidden">
+                  <span aria-hidden="true" className="absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-blue-500/60 to-transparent" />
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400 truncate">{card.metric.label}</span>
+                    <MetricTooltip metric={card.metric} />
+                  </div>
+                  <p className={`font-display tabular-nums text-[1.35rem] leading-tight font-semibold mt-3 ${card.tone}`}>
+                    <AnimatedValue text={card.metric.formatted} />
+                  </p>
+                  <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-2 truncate">{card.subtext}</p>
+                </div>
+              </TiltCard>
+            </StaggerItem>
           ))}
-        </div>
+        </Stagger>
       </section>
 
       {/* Charts */}
@@ -274,7 +325,7 @@ export function DashboardView({
       )}
 
       {/* Open Positions + Recent Closed Trades */}
-      <div className="grid grid-cols-1 xl:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 2xl:grid-cols-2 gap-6">
         {/* Open Positions */}
         <section
           aria-label="Currently open MT5 positions"
@@ -292,8 +343,8 @@ export function DashboardView({
             <span
               className={`font-mono tabular-nums text-xs font-semibold ${
                 metrics.unrealisedOpenPL >= 0
-                  ? 'text-emerald-700 dark:text-emerald-400'
-                  : 'text-red-700 dark:text-red-400'
+                  ? 'text-emerald-600 dark:text-emerald-400'
+                  : 'text-rose-600 dark:text-rose-400'
               }`}
             >
               Unrealised: {formatCurrency(metrics.unrealisedOpenPL, settings, { signed: true })}
@@ -328,14 +379,16 @@ export function DashboardView({
                             #{pos.ticket}
                           </div>
                         </td>
-                        <td
-                          className={`py-2.5 px-3 font-medium ${
-                            pos.direction === 'BUY'
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-red-700 dark:text-red-400'
-                          }`}
-                        >
-                          {pos.direction}
+                        <td className="py-2.5 px-3">
+                          <span
+                            className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide ${
+                              pos.direction === 'BUY'
+                                ? 'bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 ring-1 ring-emerald-500/25'
+                                : 'bg-rose-500/12 text-rose-700 dark:text-rose-300 ring-1 ring-rose-500/25'
+                            }`}
+                          >
+                            {pos.direction}
+                          </span>
                         </td>
                         <td className="py-2.5 px-3 font-mono tabular-nums text-right text-slate-800 dark:text-slate-200">
                           {pos.volume.toFixed(2)}
@@ -349,8 +402,8 @@ export function DashboardView({
                         <td
                           className={`py-2.5 px-4 font-mono tabular-nums text-right font-semibold ${
                             netUnrealised >= 0
-                              ? 'text-emerald-700 dark:text-emerald-400'
-                              : 'text-red-700 dark:text-red-400'
+                              ? 'text-emerald-600 dark:text-emerald-400'
+                              : 'text-rose-600 dark:text-rose-400'
                           }`}
                         >
                           {formatCurrency(netUnrealised, settings, { signed: true })}
@@ -441,9 +494,9 @@ export function DashboardView({
                     <td
                       className={`py-2.5 px-4 font-mono tabular-nums text-right font-semibold ${
                         t.netProfit > 0
-                          ? 'text-emerald-700 dark:text-emerald-400'
+                          ? 'text-emerald-600 dark:text-emerald-400'
                           : t.netProfit < 0
-                            ? 'text-red-700 dark:text-red-400'
+                            ? 'text-rose-600 dark:text-rose-400'
                             : 'text-slate-600 dark:text-slate-400'
                       }`}
                     >

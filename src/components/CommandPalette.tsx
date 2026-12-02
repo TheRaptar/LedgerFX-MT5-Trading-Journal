@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { m } from 'motion/react';
 import { Search } from 'lucide-react';
 
 export interface PaletteItem {
@@ -49,8 +50,13 @@ export function CommandPalette({
 
   return (
     <div className="fixed inset-0 z-[60] flex items-start justify-center pt-[14vh] px-4" role="dialog" aria-modal="true" aria-label="Quick navigation">
-      <div className="fixed inset-0 bg-slate-950/50" onClick={onClose} aria-hidden="true" />
-      <div className="relative w-full max-w-lg rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 shadow-2xl overflow-hidden">
+      <m.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="fixed inset-0 bg-slate-950/60 backdrop-blur-sm" onClick={onClose} aria-hidden="true" />
+      <m.div
+        initial={{ opacity: 0, y: -12, scale: 0.97 }}
+        animate={{ opacity: 1, y: 0, scale: 1 }}
+        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+        className="relative w-full max-w-lg rounded-2xl lfx-glass !bg-white/95 dark:!bg-slate-900/95 shadow-2xl overflow-hidden"
+      >
         <div className="flex items-center gap-2 px-4 border-b border-slate-200 dark:border-slate-800">
           <Search className="w-4 h-4 text-slate-400" aria-hidden="true" />
           <input
@@ -87,7 +93,7 @@ export function CommandPalette({
                   onMouseEnter={() => setActive(i)}
                   onClick={() => choose(item)}
                   className={`w-full flex items-center gap-3 px-3 py-2 rounded-lg text-left text-sm ${
-                    i === active ? 'bg-slate-100 dark:bg-slate-800 text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'
+                    i === active ? 'bg-blue-500/10 ring-1 ring-blue-500/25 text-slate-900 dark:text-white' : 'text-slate-700 dark:text-slate-300'
                   }`}
                 >
                   {Icon && <Icon className="w-4 h-4 shrink-0 text-slate-500" />}
@@ -98,7 +104,7 @@ export function CommandPalette({
             );
           })}
         </ul>
-      </div>
+      </m.div>
     </div>
   );
 }
