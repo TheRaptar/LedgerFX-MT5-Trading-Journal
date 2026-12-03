@@ -3,6 +3,7 @@ import {
   LayoutDashboard,
   Landmark,
   History,
+  CandlestickChart,
   BookOpen,
   NotebookPen,
   BarChart3,
@@ -54,6 +55,7 @@ import { PageTransition } from './components/fx/motionKit.tsx';
 const DashboardView = lazy(() => import('./views/DashboardView.tsx').then((m) => ({ default: m.DashboardView })));
 const AccountsView = lazy(() => import('./views/AccountsView.tsx').then((m) => ({ default: m.AccountsView })));
 const TradeHistoryView = lazy(() => import('./views/TradeHistoryView.tsx').then((m) => ({ default: m.TradeHistoryView })));
+const ChartView = lazy(() => import('./views/ChartView.tsx').then((m) => ({ default: m.ChartView })));
 const JournalView = lazy(() => import('./views/JournalView.tsx').then((m) => ({ default: m.JournalView })));
 const DailyJournalView = lazy(() => import('./views/DailyJournalView.tsx').then((m) => ({ default: m.DailyJournalView })));
 const AnalyticsView = lazy(() => import('./views/AnalyticsView.tsx').then((m) => ({ default: m.AnalyticsView })));
@@ -66,6 +68,7 @@ type NavKey =
   | 'dashboard'
   | 'accounts'
   | 'history'
+  | 'chart'
   | 'journal'
   | 'daily'
   | 'analytics'
@@ -78,6 +81,7 @@ const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<{
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
   { key: 'accounts', label: 'Accounts', icon: Landmark },
   { key: 'history', label: 'Trade History', icon: History },
+  { key: 'chart', label: 'Chart', icon: CandlestickChart },
   { key: 'journal', label: 'Journal', icon: BookOpen },
   { key: 'daily', label: 'Daily Journal', icon: NotebookPen },
   { key: 'analytics', label: 'Analytics', icon: BarChart3 },
@@ -108,6 +112,7 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [filters, setFilters] = useState<FilterState>(EMPTY_FILTERS);
   const [selectedTradeKey, setSelectedTradeKey] = useState<string | null>(null);
+  const [chartFocus, setChartFocus] = useState<{ key: string; nonce: number } | null>(null);
   const [selectedDailyDate, setSelectedDailyDate] = useState(() => todayIso(DEFAULT_SETTINGS.displayTimeZone));
   const [showOnboarding, setShowOnboarding] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -803,6 +808,16 @@ export default function App() {
                 />
               )}
 
+              {activeTab === 'chart' && (
+                <ChartView
+                  accounts={data.accounts}
+                  closedTrades={allClosedTrades}
+                  settings={settings}
+                  focusTrade={chartFocus}
+                  onOpenTrade={(t) => setSelectedTradeKey(t.key)}
+                />
+              )}
+
               {activeTab === 'journal' && (
                 <JournalView
                   closedTrades={filteredClosedTrades}
@@ -942,6 +957,11 @@ export default function App() {
         trade={selectedTrade}
         settings={settings}
         onClose={() => setSelectedTradeKey(null)}
+        onViewChart={(t) => {
+          setChartFocus({ key: t.key, nonce: Date.now() });
+          setSelectedTradeKey(null);
+          navigateTo('chart');
+        }}
         onSaveJournal={handleSaveTradeJournal}
       />
 

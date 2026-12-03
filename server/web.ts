@@ -2,6 +2,7 @@
 export interface ReqLike {
   params: Record<string, string>;
   body: any;
+  query: Record<string, any>;
   headers: Record<string, string | string[] | undefined>;
   path: string;
   ip?: string;

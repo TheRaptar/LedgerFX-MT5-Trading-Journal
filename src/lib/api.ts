@@ -7,6 +7,7 @@ import type {
   TradeJournalEntry,
   UserSettings,
 } from '../shared/types.ts';
+import type { BaseTimeframe, CandleCoverageRow, CandlesResponse } from '../shared/marketTypes.ts';
 
 // Session token is held strictly in JS memory (never localStorage or sessionStorage)
 let inMemoryToken: string | null = null;
@@ -93,6 +94,16 @@ export interface ServerDetection {
 }
 
 export const api = {
+  // Historical broker candles (read-only, exported by the MT5 collector) and per-instrument chart drawings.
+  marketCoverage: () => apiRequest<{ coverage: CandleCoverageRow[] }>('/api/market/coverage'),
+  marketCandles: (q: { accountId: string; symbol: string; tf: BaseTimeframe; from: number; to: number }) =>
+    apiRequest<CandlesResponse>(
+      `/api/market/candles?accountId=${encodeURIComponent(q.accountId)}&symbol=${encodeURIComponent(q.symbol)}&tf=${q.tf}&from=${Math.floor(q.from)}&to=${Math.floor(q.to)}`,
+    ),
+  getChartDrawings: (symbol: string) => apiRequest<{ drawings: unknown[] }>(`/api/chart/drawings?symbol=${encodeURIComponent(symbol)}`),
+  saveChartDrawings: (symbol: string, drawings: unknown[]) =>
+    apiRequest<{ ok: boolean }>('/api/chart/drawings', { method: 'PUT', body: JSON.stringify({ symbol, drawings }) }),
+
   getAuthStatus: () => apiRequest<AuthStatusResponse>('/api/auth/status'),
   setupVault: (password: string) =>
     apiRequest<{ token: string }>('/api/auth/setup', {

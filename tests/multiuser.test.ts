@@ -257,6 +257,27 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(due, undefined);
   });
 
+  await test('candles: worker ingest is token-gated, per-user, readable only by the owner; drawings are per-user', async () => {
+    const bobJob = jobs.find((j) => j.accountId === bobAcc);
+    const t0 = Math.floor(Date.UTC(2026, 0, 5, 10, 0) / 1000);
+    const body = { symbol: 'EURUSD', tf: 'M1', candles: [[t0, 1.1, 1.2, 1.0, 1.15, 5]] };
+    const path = `/api/worker/ingest/${bobJob.storeName}/${bobAcc}/candles`;
+    assert.equal((await worker('POST', path, body, 'wrong-token-wrong-token-wrong-token')).status, 401);
+    const ok = await worker('POST', path, body);
+    assert.equal(ok.status, 200, JSON.stringify(ok.json));
+    assert.equal(ok.json.stored, 1);
+    const cov = await bob.call('GET', '/api/market/coverage');
+    assert.equal(cov.status, 200);
+    assert.ok(JSON.stringify(cov.json).includes('EURUSD'));
+    assert.equal(JSON.stringify((await alice.call('GET', '/api/market/coverage')).json).includes('EURUSD'), false);
+    assert.equal((await alice.call('GET', `/api/market/candles?accountId=${bobAcc}&symbol=EURUSD&tf=M1&from=0&to=4102444800`)).status, 404);
+    assert.equal((await fetch(base + '/api/market/coverage')).status, 401);
+    const put = await bob.call('PUT', '/api/chart/drawings', { symbol: 'EURUSD', drawings: [{ id: 'd1', type: 'hline', points: [{ t: t0, p: 1.1 }] }] });
+    assert.equal(put.status, 200, JSON.stringify(put.json));
+    assert.equal((await bob.call('GET', '/api/chart/drawings?symbol=EURUSD')).json.drawings.length, 1);
+    assert.equal((await alice.call('GET', '/api/chart/drawings?symbol=EURUSD')).json.drawings.length, 0);
+  });
+
   await test('worker ingest rejects data from the wrong MT5 login (nothing imported)', async () => {
     const aliceJob = jobs.find((j) => j.accountId === aliceAcc);
     const r = await worker('POST', `/api/worker/ingest/${aliceJob.storeName}/${aliceAcc}`, batchFor('999999', 'FundingPips-SIM1'));

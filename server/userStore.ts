@@ -4,6 +4,7 @@ import { appendAuditLog, createSessionRecord, deleteSessionRecord, getUserSettin
 import { generateSessionToken, hashPassword, hashSessionToken, timingSafeStringEqual, verifyPassword } from './crypto.ts';
 import { credentialAad, openSecret, sealSecret } from './vault.ts';
 import { processIngest, type IngestAccountRow } from './ingest.ts';
+import { ingestCandles } from './candles.ts';
 import { classifyMt5Failure, describeSyncError, isSyncErrorCode, type SyncErrorCode } from '../src/shared/mt5Errors.ts';
 
 // Operations on ONE user's private store (their own SQLite file / Durable Object). Nothing here can see another
@@ -66,7 +67,7 @@ function writeProfile(db: SyncDb, input: NewUserInput): string {
 /** Everything a user owns, except live login sessions. Order matters little: no foreign keys are enforced on restore. */
 export const BACKUP_TABLES = [
   'app_meta', 'user_profile', 'mt5_accounts', 'mt5_credentials', 'mt5_deals', 'mt5_open_positions', 'balance_operations',
-  'trade_journals', 'daily_journals', 'periodic_reviews', 'calendar_events', 'audit_logs', 'trade_screenshots',
+  'trade_journals', 'daily_journals', 'periodic_reviews', 'calendar_events', 'audit_logs', 'trade_screenshots', 'chart_drawings',
 ] as const;
 
 export const userOps = {
@@ -314,6 +315,15 @@ export const userOps = {
     const cred = db.prepare('SELECT password_type, consent_at, consent_version FROM mt5_credentials WHERE account_id = ?').get(accountId) as any;
     const allowTradingSession = cred?.password_type === 'master' && Boolean(cred.consent_at) && cred.consent_version === MASTER_CONSENT_VERSION;
     return processIngest(db, account, body, { allowTradingSession });
+  },
+
+  /** Read-only broker candles pushed by the collector (same worker token as deal ingest). */
+  ingestCandles(db: SyncDb, _ctx: UserCtx, accountId: string, body: unknown) {
+    const account = db.prepare('SELECT id, server_time_zone, server_utc_offset_label FROM mt5_accounts WHERE id = ?').get(accountId) as
+      | { id: string; server_time_zone: string | null; server_utc_offset_label: string }
+      | undefined;
+    if (!account) return { ok: false as const, status: 404, error: 'MT5 account not found.' };
+    return ingestCandles(db, account, body);
   },
 };
 export type UserOpName = keyof typeof userOps;

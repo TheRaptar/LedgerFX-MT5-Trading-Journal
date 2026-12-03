@@ -87,6 +87,7 @@ export class MiniApp implements AppLike {
 
     const baseReq = {
       body,
+      query: Object.fromEntries(url.searchParams.entries()),
       headers,
       path: url.pathname,
       ip: headers['cf-connecting-ip'],

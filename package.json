@@ -10,7 +10,7 @@
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit",
-    "test": "tsx tests/ingest.test.ts && tsx tests/dateUtils.test.ts && tsx tests/insights.test.ts && tsx tests/propFirm.test.ts && tsx tests/multiuser.test.ts && tsx mt5-collector/tests/verify_ledgerfx_import.ts && python3 -m unittest discover -s mt5-collector/tests",
+    "test": "tsx tests/chartMath.test.ts && tsx tests/candles.test.ts && tsx tests/ingest.test.ts && tsx tests/dateUtils.test.ts && tsx tests/insights.test.ts && tsx tests/propFirm.test.ts && tsx tests/multiuser.test.ts && tsx mt5-collector/tests/verify_ledgerfx_import.ts && python3 -m unittest discover -s mt5-collector/tests",
     "build:worker": "vite build",
     "cf:dev": "vite build && wrangler dev",
     "cf:deploy": "vite build && wrangler deploy"
@@ -24,6 +24,7 @@
     "dotenv": "^17.2.3",
     "express": "^4.21.2",
     "jspdf": "^4.2.1",
+    "lightweight-charts": "^5.3.0",
     "lucide-react": "^0.546.0",
     "motion": "^12.23.24",
     "react": "^19.0.1",

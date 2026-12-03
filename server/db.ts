@@ -113,6 +113,23 @@ function migrateSchema(db: SyncDb): void {
       created_at TEXT NOT NULL
     );
     CREATE INDEX IF NOT EXISTS idx_screenshots_trade ON trade_screenshots(account_id, position_id);
+    CREATE TABLE IF NOT EXISTS market_candles (
+      account_id TEXT NOT NULL,
+      symbol TEXT NOT NULL,
+      tf TEXT NOT NULL,
+      chunk TEXT NOT NULL,
+      data TEXT NOT NULL,
+      count INTEGER NOT NULL,
+      first_t INTEGER NOT NULL,
+      last_t INTEGER NOT NULL,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (account_id, symbol, tf, chunk)
+    );
+    CREATE TABLE IF NOT EXISTS chart_drawings (
+      symbol TEXT PRIMARY KEY,
+      payload TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS mt5_credentials (
       account_id TEXT PRIMARY KEY,
       password_type TEXT NOT NULL,
