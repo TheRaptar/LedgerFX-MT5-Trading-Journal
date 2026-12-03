@@ -13,6 +13,7 @@ interface TradeDetailDrawerProps {
   trade: ClosedTrade | null;
   settings: UserSettings;
   onClose: () => void;
+  onViewChart?: (trade: ClosedTrade) => void;
   onSaveJournal: (
     accountId: string,
     positionId: number,
@@ -33,6 +34,7 @@ export function TradeDetailDrawer({
   trade,
   settings,
   onClose,
+  onViewChart,
   onSaveJournal,
 }: TradeDetailDrawerProps) {
   const [strategy, setStrategy] = useState('');
@@ -451,6 +453,15 @@ export function TradeDetailDrawer({
             )}
 
             <div className="flex items-center justify-end gap-3 pt-2">
+              {onViewChart && (
+                <button
+                  type="button"
+                  onClick={() => onViewChart(trade)}
+                  className="px-4 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
+                >
+                  View on chart
+                </button>
+              )}
               <button
                 type="button"
                 onClick={onClose}

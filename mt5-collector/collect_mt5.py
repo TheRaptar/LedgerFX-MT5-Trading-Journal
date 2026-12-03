@@ -34,6 +34,7 @@ from collector.config import (
     DEFAULT_LOOKBACK_DAYS,
     SESSION_POLICIES,
 )
+from collector.candles import collect_and_push as collect_and_push_candles
 from collector.exporter import export_collection_bundle
 from collector.mt5_client import (
     AccountSnapshot,
@@ -285,6 +286,22 @@ def run_collection(
                     balance_rows,
                     build_open_position_rows(open_positions),
                 )
+                # Best-effort, read-only historical candles for the chart. Never allowed to fail a trade sync.
+                if os.environ.get("LEDGERFX_CANDLES", "1").strip() != "0":
+                    try:
+                        be = client._load_backend()
+                        cs = collect_and_push_candles(
+                            be, push_url, push_token, raw_deals, open_positions, int(run_now.timestamp())
+                        )
+                        print(
+                            f"  candles: {cs.windows} windows, {cs.bars_sent} bars sent, "
+                            f"{cs.bars_stored} stored, {cs.bars_rejected} rejected, {cs.skipped} skipped",
+                            file=out,
+                        )
+                        for note in cs.notes[:5]:
+                            print(f"  candles note: {note}", file=out)
+                    except Exception as exc:  # noqa: BLE001
+                        print(f"  candles skipped: {exc.__class__.__name__}: {str(exc)[:160]}", file=out)
 
             if config.no_csv and push_summary is not None:
                 artifacts = None

@@ -241,6 +241,13 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
       return outcome.ok ? json(200, outcome.result) : json(outcome.status, { error: outcome.error });
     }
 
+    if (req.method === 'POST' && segs[2] === 'ingest' && segs.length === 6 && segs[5] === 'candles') {
+      const [storeName, accountId] = [segs[3], segs[4]];
+      if (!STORE_RE.test(storeName)) return json(400, { error: 'Bad store name.' });
+      const outcome = await host.user(storeName, 'ingestCandles', accountId, req.body);
+      return outcome.ok ? json(200, outcome.result) : json(outcome.status, { error: outcome.error });
+    }
+
     if (req.method === 'POST' && segs[2] === 'report' && segs.length === 3) {
       const b = req.body ?? {};
       if (!STORE_RE.test(String(b.storeName ?? '')) || typeof b.accountId !== 'string') return json(400, { error: 'storeName and accountId are required.' });

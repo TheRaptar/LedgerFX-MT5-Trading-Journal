@@ -1,4 +1,6 @@
 import type { AppLike, NextLike, ReqLike as Request, ResLike as Response } from './web.ts';
+import { candleCoverage, getDrawings, putDrawings, queryCandles } from './candles.ts';
+import type { BaseTimeframe } from '../src/shared/marketTypes.ts';
 import {
   DEFAULT_SETTINGS,
   type BalanceOperation,
@@ -1007,6 +1009,33 @@ export function registerRoutes(app: AppLike): void {
     });
   });
 
+
+  // ---- Historical market candles + chart drawings (read-only; candles only ever come from the MT5 collector) ----
+  app.get('/api/market/coverage', requireAuth, (_req: Request, res: Response) => {
+    res.json({ coverage: candleCoverage(getDb()) });
+  });
+
+  app.get('/api/market/candles', requireAuth, (req: Request, res: Response) => {
+    const r = queryCandles(getDb(), {
+      accountId: String(req.query.accountId ?? ''),
+      symbol: String(req.query.symbol ?? ''),
+      tf: String(req.query.tf ?? '') as BaseTimeframe,
+      from: Number(req.query.from),
+      to: Number(req.query.to),
+    });
+    if ('error' in r) { res.status(r.status).json({ error: r.error }); return; }
+    res.json(r);
+  });
+
+  app.get('/api/chart/drawings', requireAuth, (req: Request, res: Response) => {
+    res.json({ drawings: getDrawings(getDb(), String(req.query.symbol ?? '')) });
+  });
+
+  app.put('/api/chart/drawings', requireAuth, (req: Request, res: Response) => {
+    const r = putDrawings(getDb(), String(req.body?.symbol ?? ''), req.body?.drawings);
+    if (!r.ok) { res.status(r.status).json({ error: r.error }); return; }
+    res.json({ ok: true });
+  });
 
   // ---- Trade screenshots: compressed in the browser, stored in the user's own database (no extra service, no cost) ----
   const SHOT_MAX_BYTES = 600 * 1024;
