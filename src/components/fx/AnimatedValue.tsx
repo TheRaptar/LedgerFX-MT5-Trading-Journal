@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { animate } from 'motion/react';
 import { useLite } from './useLite.ts';
+import { DUR, EASE_OUT } from './motionTokens.ts';
 
 const NUM_RE = /-?\d[\d,]*(?:\.\d+)?/;
 
@@ -41,13 +42,19 @@ export function AnimatedValue({ text, className }: { text: string; className?: s
     }
     const idx = m.index;
     const controls = animate(from, target, {
-      duration: 0.9,
-      ease: [0.22, 1, 0.36, 1],
+      duration: DUR.count,
+      ease: EASE_OUT,
       onUpdate: (v) => setShown(text.slice(0, idx) + format(v, decimals, grouped) + text.slice(idx + raw.length)),
       onComplete: () => setShown(text),
     });
     return () => controls.stop();
   }, [text, lite]);
 
-  return <span className={className}>{shown}</span>;
+  // Screen readers get the final value once; the counting digits are hidden from them.
+  return (
+    <span className={className}>
+      <span aria-hidden="true">{shown}</span>
+      <span className="sr-only">{text}</span>
+    </span>
+  );
 }

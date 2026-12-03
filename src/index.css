@@ -347,3 +347,20 @@ main h1.font-display {
 main header.border-b, main > div > div.border-b:first-child {
   border-image: linear-gradient(90deg, rgb(var(--lfx-glow) / 0.45), rgb(var(--lfx-aqua) / 0.25), transparent) 1;
 }
+
+/* Tactile feedback: controls dip slightly while pressed and ease back. Transform only, skipped for reduced motion. */
+@media (prefers-reduced-motion: no-preference) {
+  button:not(:disabled):not([role="tab"]),
+  [role="button"]:not([aria-disabled="true"]) {
+    transition-property: color, background-color, border-color, box-shadow, opacity, transform;
+    transition-duration: 160ms;
+    transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  button:not(:disabled):active,
+  [role="button"]:not([aria-disabled="true"]):active {
+    transform: scale(0.975);
+    transition-duration: 70ms;
+  }
+  /* Large table-row / full-width list buttons shouldn't visibly shrink. */
+  td button:active, li > button:active, [data-no-press]:active { transform: none; }
+}

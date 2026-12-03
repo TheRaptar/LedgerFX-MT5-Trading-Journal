@@ -2,7 +2,7 @@ import React from 'react';
 import { m, type Variants } from 'motion/react';
 import { useLite } from './useLite.ts';
 
-const EASE = [0.22, 1, 0.36, 1] as const;
+import { DUR, EASE_OUT as EASE, staggerGap } from './motionTokens.ts';
 
 /** Staggered entrance for a group of cards. Children use <StaggerItem>. */
 export function Stagger({
@@ -20,7 +20,8 @@ export function Stagger({
 }) {
   const lite = useLite();
   const Comp = m[as] as typeof m.div;
-  const variants: Variants = { hidden: {}, show: { transition: { staggerChildren: lite ? 0 : gap, delayChildren: delay } } };
+  const count = React.Children.count(children);
+  const variants: Variants = { hidden: {}, show: { transition: { staggerChildren: lite ? 0 : staggerGap(count, gap), delayChildren: delay } } };
   return (
     <Comp className={className} variants={variants} initial="hidden" animate="show">
       {children}
@@ -32,7 +33,7 @@ export function StaggerItem({ children, className }: { children: React.ReactNode
   const lite = useLite();
   const variants: Variants = lite
     ? { hidden: { opacity: 1 }, show: { opacity: 1 } }
-    : { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: 0.55, ease: EASE } } };
+    : { hidden: { opacity: 0, y: 14 }, show: { opacity: 1, y: 0, transition: { duration: DUR.enter, ease: EASE } } };
   return (
     <m.div className={className} variants={variants}>
       {children}
@@ -57,16 +58,16 @@ export function Reveal({ children, className, delay = 0 }: { children: React.Rea
   );
 }
 
-/** Route/page wrapper: a short fade + rise whenever the key changes. */
+/** Route/page wrapper: a short fade + rise whenever the key changes (opacity/transform only, so it stays on the GPU). */
 export function PageTransition({ pageKey, children }: { pageKey: string; children: React.ReactNode }) {
   const lite = useLite();
   if (lite) return <div key={pageKey}>{children}</div>;
   return (
     <m.div
       key={pageKey}
-      initial={{ opacity: 0, y: 12, filter: 'blur(4px)' }}
-      animate={{ opacity: 1, y: 0, filter: 'blur(0px)' }}
-      transition={{ duration: 0.45, ease: EASE }}
+      initial={{ opacity: 0, y: 10 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: DUR.base, ease: EASE }}
     >
       {children}
     </m.div>
