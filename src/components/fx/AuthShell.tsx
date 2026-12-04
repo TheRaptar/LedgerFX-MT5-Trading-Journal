@@ -7,7 +7,7 @@ import { useLite } from './useLite.ts';
 const CandleScene = lazy(() => import('./CandleScene.tsx').then((m) => ({ default: m.CandleScene })));
 
 const POINTS = [
-  ['Read-only by design', 'LedgerFX only reads MT5 history. It can never place or change a trade.'],
+  ['Read-only by design', 'CurrencyFied only reads MT5 history. It can never place or change a trade.'],
   ['Private to you', 'Every user, account and journal entry is isolated from everyone else.'],
   ['Built for review', 'Position-level journaling, analytics and reports from your real deals.'],
 ];
@@ -24,7 +24,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
         <div className="relative flex items-center gap-3">
           <BrandMark size={38} />
           <span className="font-display text-2xl font-semibold tracking-tight">
-            Ledger<span className="lfx-gradient-text">FX</span>
+            Currency<span className="lfx-gradient-text">Fied</span>
           </span>
         </div>
 
@@ -56,7 +56,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           <div className="lg:hidden flex items-center gap-2.5 mb-6">
             <BrandMark size={34} />
             <span className="font-display text-xl font-semibold">
-              Ledger<span className="lfx-gradient-text">FX</span>
+              Currency<span className="lfx-gradient-text">Fied</span>
             </span>
           </div>
           <m.div

@@ -470,7 +470,7 @@ export function SettingsView({
         {showPrivacyPolicy && (
           <div className="p-4 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
             <p>
-              <strong>Data Ownership & Local Storage:</strong> LedgerFX is designed as a single-user
+              <strong>Data Ownership & Local Storage:</strong> CurrencyFied is designed as a single-user
               personal trading journal. Your account numbers, deal histories, and notes remain inside
               your own environment.
             </p>

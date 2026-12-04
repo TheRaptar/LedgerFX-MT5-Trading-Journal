@@ -1,10 +1,10 @@
 """
-Optional, opt-in HTTPS push of collected MT5 history to the user's own LedgerFX server.
+Optional, opt-in HTTPS push of collected MT5 history to the user's own CurrencyFied server.
 
 This is the ONLY collector module that touches the network, and it only ever talks to the single URL the
 operator configured. Security properties:
 - The MT5 password is never seen here (MT5 itself holds the Investor-password session).
-- The LedgerFX ingest token is read from an environment variable or a local file, never from argv (which
+- The CurrencyFied ingest token is read from an environment variable or a local file, never from argv (which
   would be visible in process listings) and is never printed or written to logs.
 - Plain HTTP is refused except for loopback addresses (local development).
 - Requests are idempotent server-side, so retrying or re-running can never create duplicates.
@@ -30,7 +30,7 @@ USER_AGENT = "ledgerfx-mt5-collector/2"
 
 
 class PushError(RuntimeError):
-    """Raised when LedgerFX could not be reached or refused the data. Never contains the token."""
+    """Raised when CurrencyFied could not be reached or refused the data. Never contains the token."""
 
 
 @dataclass
@@ -57,7 +57,7 @@ def validate_push_url(url: str) -> str:
             "(plain http is only allowed for localhost during development)."
         )
     if "/api/ingest/" not in parsed.path and "/api/worker/ingest/" not in parsed.path:
-        raise ValueError("--push-url must point at LedgerFX's ingest endpoint: .../api/ingest/<accountId>.")
+        raise ValueError("--push-url must point at CurrencyFied's ingest endpoint: .../api/ingest/<accountId>.")
     return url.strip()
 
 
@@ -74,7 +74,7 @@ def read_ingest_token(env_var: str = DEFAULT_TOKEN_ENV, token_file: Optional[Pat
     if not token:
         raise PushError(
             f"No ingest token found. Set the {env_var} environment variable (or pass --token-file) "
-            "to the token generated in LedgerFX → Accounts → Collector token."
+            "to the token generated in CurrencyFied → Accounts → Collector token."
         )
     return token
 
@@ -114,7 +114,7 @@ def post_json(
                 detail = ""
             last_error = f"HTTP {exc.code}" + (f": {detail}" if detail else "")
             if exc.code not in (429, 500, 502, 503, 504):
-                raise PushError(f"LedgerFX refused the data ({last_error}).") from None
+                raise PushError(f"CurrencyFied refused the data ({last_error}).") from None
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             reason = getattr(exc, "reason", exc)
             last_error = f"network error ({reason.__class__.__name__})"
@@ -122,7 +122,7 @@ def post_json(
         if attempt < retries:
             sleep(min(30.0, 2.0 ** attempt))
 
-    raise PushError(f"LedgerFX could not be reached after {retries} attempts ({last_error}).")
+    raise PushError(f"CurrencyFied could not be reached after {retries} attempts ({last_error}).")
 
 
 def push_in_chunks(

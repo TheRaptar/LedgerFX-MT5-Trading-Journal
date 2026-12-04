@@ -32,7 +32,7 @@ function makeBatch(login, server) {
   return { accountInfo: { login, server, tradeAllowed: false, balance: 10400, equity: 10400 }, balanceOperations: [{ ticket: 1, dealType: 'DEAL_TYPE_BALANCE', profit: 10000, serverTime: '2026.08.30 08:00:00', comment: 'Deposit' }], deals, openPositions: [] };
 }
 
-const TABS = [['dashboard', 'Dashboard'], ['accounts', 'Accounts'], ['history', 'Trade History'], ['journal', 'Journal'], ['daily', 'Daily Journal'], ['analytics', 'Analytics'], ['calendar', 'Calendar'], ['reports', 'Reports'], ['settings', 'Settings']];
+const TABS = [['dashboard', 'Dashboard'], ['accounts', 'Accounts'], ['history', 'Trade History'], ['journal', 'Reflections'], ['daily', 'Daily Journal'], ['analytics', 'Analytics'], ['calendar', 'Calendar'], ['reports', 'Reports'], ['settings', 'Settings']];
 
 const browser = await pw.chromium.launch();
 const stamp = Date.now();
@@ -60,7 +60,7 @@ try {
     await page.getByRole('button', { name: 'Continue to my journal' }).click();
 
     await page.goto(BASE + '/#/accounts');
-    await page.getByRole('button', { name: 'Connect MT5 account' }).first().click();
+    await page.getByRole('button', { name: 'Add account' }).first().click();
     await page.getByLabel('MT5 login number').fill(login);
     await page.locator('#mt5-server').fill('Pepperstone-Demo');
     await page.locator('#mt5-pw').fill('inv-secret-pw');

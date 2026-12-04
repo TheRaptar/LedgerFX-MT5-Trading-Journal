@@ -6,7 +6,7 @@ an order, and nothing is invented: if the broker has no bars for a window, nothi
 
 Candles are collected only around the user's own trades so the free LedgerFX storage allowance stays small:
   * M1  : each trade's window, 3 hours before entry to 3 hours after exit (overlapping windows merged)
-  * H1  : one range per symbol, 30 days before the first trade to 7 days after the last
+  * H1  : one range per symbol, 30 days before the first trade to 7 days after the last (to now if traded in the last 30 days)
   * D1  : one range per symbol, 1 year before the first trade to 30 days after the last
 Higher timeframes (M5/M15/M30, H4, W1, MN1) are aggregated by LedgerFX from these real bars.
 
@@ -29,6 +29,7 @@ DAY = 86400
 M1_PAD = 3 * H
 H1_BEFORE, H1_AFTER = 30 * DAY, 7 * DAY
 D1_BEFORE, D1_AFTER = 365 * DAY, 30 * DAY
+RECENT_DAYS = 30
 MAX_M1_BARS_PER_RUN = 150_000
 MAX_H1_BARS_PER_SYMBOL = 20_000
 MAX_D1_BARS_PER_SYMBOL = 5_000
@@ -88,8 +89,11 @@ def plan_windows(raw_deals: Iterable[Any], open_positions: Iterable[Any], now_se
         name = raw_name[key]
         h1_start = max(first - H1_BEFORE, last - MAX_H1_BARS_PER_SYMBOL * H)
         d1_start = max(first - D1_BEFORE, last - MAX_D1_BARS_PER_SYMBOL * DAY)
-        windows.append(Window(name, key, "D1", d1_start, last + D1_AFTER))
-        windows.append(Window(name, key, "H1", h1_start, last + H1_AFTER))
+        # Instruments traded in the last 30 days are exported up to "now" so the chart shows the market up to the
+        # latest sync (still historical data, never real time). Older instruments stop shortly after their last trade.
+        recent = now_server_epoch - last <= RECENT_DAYS * DAY
+        windows.append(Window(name, key, "D1", d1_start, max(last + D1_AFTER, now_server_epoch) if recent else last + D1_AFTER))
+        windows.append(Window(name, key, "H1", h1_start, max(last + H1_AFTER, now_server_epoch) if recent else last + H1_AFTER))
         for s, e in _merge([(s - M1_PAD, e + M1_PAD) for s, e in spans]):
             m1.append(Window(name, key, "M1", s, e))
     # Most recent M1 windows first so the newest trades always get their minute bars within the budget.

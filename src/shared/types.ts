@@ -6,7 +6,7 @@ export type AccountEnvironment = 'live' | 'demo';
  * bridge_https  – self-hosted HTTPS bridge pulled by the server
  * mt5_sandbox   – SIMULATED demo data (never use for a real account)
  */
-/** 'managed' = LedgerFX sync worker logs in with credentials the user stored (encrypted) in LedgerFX. */
+/** 'managed' = CurrencyFied sync worker logs in with credentials the user stored (encrypted) in CurrencyFied. */
 export type ConnectionType = 'collector' | 'bridge_https' | 'mt5_sandbox' | 'csv_import' | 'managed';
 
 export type SyncState = 'idle' | 'verifying' | 'connected' | 'syncing' | 'failed' | 'disconnected';
@@ -134,11 +134,22 @@ export interface TradeJournalEntry {
   manualSlOverride: number | null;
   manualEntryOverride: number | null;
   outcomeOverride: 'auto' | 'win' | 'loss' | 'breakeven';
+  /** Why did you enter this trade? */
   rationale: string;
+  /** How were you feeling before entering? */
   emotions: string;
+  /** What could you have done differently? */
   mistakes: string;
   notes: string;
   sessionOverride: string;
+  /** What confirmed your entry? */
+  entryConfirmation?: string;
+  /** Did you follow your trading plan? */
+  followedPlan?: 'yes' | 'partly' | 'no' | '';
+  /** What did you learn from this trade? */
+  lessonsLearned?: string;
+  /** User chose to skip the reflection questions for this trade; it stops showing as pending. */
+  reflectionDismissed?: boolean;
   updatedAtUtc: string;
 }
 

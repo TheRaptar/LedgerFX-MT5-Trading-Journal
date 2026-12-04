@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useEffect, useMemo, useState } from 'react';
+import React, { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   LayoutDashboard,
   Landmark,
@@ -45,6 +45,11 @@ import {
 import { AuthGate } from './components/AuthGate.tsx';
 import { EMPTY_FILTERS } from './components/FilterBar.tsx';
 import { TradeDetailDrawer } from './components/TradeDetailDrawer.tsx';
+import { ReflectionPrompt } from './components/ReflectionPrompt.tsx';
+import { SyncStatusBanner } from './components/SyncStatusBanner.tsx';
+import { pendingTrades, recentUnanswered } from './shared/reflection.ts';
+import type { ReflectionValues } from './shared/reflection.ts';
+import { getLastWake, subscribeWake } from './lib/api.ts';
 import { OnboardingModal } from './components/OnboardingModal.tsx';
 import { CommandPalette, type PaletteItem } from './components/CommandPalette.tsx';
 import { todayIso } from './shared/dateUtils.ts';
@@ -56,7 +61,7 @@ const DashboardView = lazy(() => import('./views/DashboardView.tsx').then((m) =>
 const AccountsView = lazy(() => import('./views/AccountsView.tsx').then((m) => ({ default: m.AccountsView })));
 const TradeHistoryView = lazy(() => import('./views/TradeHistoryView.tsx').then((m) => ({ default: m.TradeHistoryView })));
 const ChartView = lazy(() => import('./views/ChartView.tsx').then((m) => ({ default: m.ChartView })));
-const JournalView = lazy(() => import('./views/JournalView.tsx').then((m) => ({ default: m.JournalView })));
+const ReflectionsView = lazy(() => import('./views/ReflectionsView.tsx').then((m) => ({ default: m.ReflectionsView })));
 const DailyJournalView = lazy(() => import('./views/DailyJournalView.tsx').then((m) => ({ default: m.DailyJournalView })));
 const AnalyticsView = lazy(() => import('./views/AnalyticsView.tsx').then((m) => ({ default: m.AnalyticsView })));
 const AIInsightsView = lazy(() => import('./views/AIInsightsView.tsx').then((m) => ({ default: m.AIInsightsView })));
@@ -77,18 +82,18 @@ type NavKey =
   | 'reports'
   | 'settings';
 
-const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<{ className?: string }> }> = [
+const NAV_ITEMS: Array<{ key: NavKey; label: string; icon: React.ComponentType<{ className?: string }>; group?: string }> = [
   { key: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
-  { key: 'accounts', label: 'Accounts', icon: Landmark },
+  { key: 'accounts', label: 'Accounts', icon: Landmark, group: 'Trading' },
   { key: 'history', label: 'Trade History', icon: History },
   { key: 'chart', label: 'Chart', icon: CandlestickChart },
-  { key: 'journal', label: 'Journal', icon: BookOpen },
+  { key: 'journal', label: 'Reflections', icon: BookOpen, group: 'Journal' },
   { key: 'daily', label: 'Daily Journal', icon: NotebookPen },
-  { key: 'analytics', label: 'Analytics', icon: BarChart3 },
-  { key: 'ai', label: 'AI Insights', icon: Sparkles },
+  { key: 'analytics', label: 'Analytics', icon: BarChart3, group: 'Insights' },
   { key: 'calendar', label: 'Calendar', icon: CalendarDays },
+  { key: 'ai', label: 'AI Insights', icon: Sparkles },
   { key: 'reports', label: 'Reports', icon: FileSpreadsheet },
-  { key: 'settings', label: 'Settings', icon: Settings },
+  { key: 'settings', label: 'Settings', icon: Settings, group: 'Account' },
 ];
 
 const MOBILE_TABS: NavKey[] = ['dashboard', 'accounts', 'history', 'journal'];
@@ -119,6 +124,11 @@ export default function App() {
 
   const [syncingAccountId, setSyncingAccountId] = useState<string | null>(null);
   const [syncingAll, setSyncingAll] = useState(false);
+  const [wake, setWake] = useState(getLastWake());
+  useEffect(() => subscribeWake(() => setWake(getLastWake())), []);
+  const [promptOpen, setPromptOpen] = useState(false);
+  const [promptQueue, setPromptQueue] = useState<string[]>([]);
+  const promptChecked = useRef(false);
   const [banner, setBanner] = useState<{ type: 'info' | 'error'; text: string } | null>(null);
 
   const settings = data?.settings ?? DEFAULT_SETTINGS;
@@ -138,7 +148,7 @@ export default function App() {
 
   useEffect(() => {
     const label = NAV_ITEMS.find((n) => n.key === activeTab)?.label ?? 'Dashboard';
-    document.title = `${label} · LedgerFX`;
+    document.title = `${label} · CurrencyFied`;
   }, [activeTab]);
 
   useEffect(() => {
@@ -223,7 +233,7 @@ export default function App() {
     const id = window.setInterval(() => {
       if (document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
       api.bootstrap().then(setData).catch(() => undefined);
-    }, hasPendingManagedSync ? 15_000 : 120_000);
+    }, hasPendingManagedSync ? 5_000 : 120_000);
     return () => window.clearInterval(id);
   }, [isUnlocked, syncingAll, syncingAccountId, hasPendingManagedSync]);
 
@@ -251,6 +261,54 @@ export default function App() {
     }
     return Array.from(set).sort();
   }, [allClosedTrades]);
+
+  const reflectStrategies = useMemo(
+    () => Array.from(new Set(allClosedTrades.map((t) => t.journal?.strategy?.trim() || '').filter(Boolean))).sort(),
+    [allClosedTrades],
+  );
+  const pendingReflections = useMemo(() => pendingTrades(allClosedTrades), [allClosedTrades]);
+  const tradeCounts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const t of allClosedTrades) c[t.accountId] = (c[t.accountId] ?? 0) + 1;
+    return c;
+  }, [allClosedTrades]);
+
+  // After new trades arrive, offer the questions once per trade (remembered in this browser).
+  useEffect(() => {
+    if (!data || allClosedTrades.length === 0) return;
+    let seen: string[] = [];
+    try { seen = JSON.parse(localStorage.getItem('currencyfied.reflectSeen') || '[]'); } catch { /* storage unavailable */ }
+    const seenSet = new Set(seen);
+    const fresh = recentUnanswered(allClosedTrades, Date.now()).filter((t) => !seenSet.has(t.key));
+    if (fresh.length === 0) return;
+    if (!promptChecked.current && hasPendingManagedSync) return;
+    promptChecked.current = true;
+    if (!promptOpen) {
+      setPromptQueue(fresh.slice(0, 10).map((t) => t.key));
+      setPromptOpen(true);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [allClosedTrades]);
+
+  function closePrompt() {
+    try {
+      const seen = new Set<string>(JSON.parse(localStorage.getItem('currencyfied.reflectSeen') || '[]'));
+      promptQueue.forEach((k) => seen.add(k));
+      localStorage.setItem('currencyfied.reflectSeen', JSON.stringify(Array.from(seen).slice(-2000)));
+    } catch { /* storage unavailable */ }
+    setPromptOpen(false);
+  }
+
+  async function saveReflection(trade: ClosedTrade, v: ReflectionValues, dismissed: boolean) {
+    const { accountId: _a, positionId: _p, updatedAtUtc: _u, ...rest } = (trade.journal ?? {}) as TradeJournalEntry;
+    await handleSaveTradeJournal(trade.accountId, trade.positionId, {
+      ...(rest as Omit<TradeJournalEntry, 'accountId' | 'positionId' | 'updatedAtUtc'>),
+      tags: rest.tags ?? [], notes: rest.notes ?? '',
+      strategy: v.strategy, rationale: v.rationale, entryConfirmation: v.entryConfirmation,
+      followedPlan: v.followedPlan, emotions: v.emotions, lessonsLearned: v.lessonsLearned, mistakes: v.mistakes,
+      reflectionDismissed: dismissed,
+    });
+  }
 
   // Apply real-time filters
   const filteredClosedTrades = useMemo(() => {
@@ -501,7 +559,7 @@ export default function App() {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center gap-4 text-xs text-slate-500 dark:text-slate-400" role="status">
         <BrandMark size={44} />
-        <span className="font-display tracking-wide">Initialising LedgerFX…</span>
+        <span className="font-display tracking-wide">Initialising CurrencyFied…</span>
       </div>
     );
   }
@@ -560,8 +618,9 @@ export default function App() {
         const Icon = item.icon;
         const active = activeTab === item.key;
         return (
+          <React.Fragment key={item.key}>
+            {item.group && <p className="px-3 pt-4 pb-1 text-[11px] font-medium text-slate-400 dark:text-slate-500">{item.group}</p>}
           <button
-            key={item.key}
             type="button"
             onClick={() => {
               navigateTo(item.key);
@@ -588,7 +647,11 @@ export default function App() {
             )}
             <Icon className={`relative w-[18px] h-[18px] shrink-0 transition-colors ${active ? 'text-blue-600 dark:text-blue-300' : 'group-hover:text-blue-600 dark:group-hover:text-blue-300'}`} aria-hidden="true" />
             <span className="relative">{item.label}</span>
+            {item.key === 'journal' && pendingReflections.length > 0 && (
+              <span className="relative ml-auto text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300" aria-label={`${pendingReflections.length} trades to reflect on`}>{pendingReflections.length > 99 ? '99+' : pendingReflections.length}</span>
+            )}
           </button>
+          </React.Fragment>
         );
       })}
     </nav>
@@ -604,7 +667,7 @@ export default function App() {
         <div className="h-16 px-5 flex items-center gap-3">
           <BrandMark size={30} />
           <span className="font-display text-[1.15rem] font-semibold tracking-tight text-slate-900 dark:text-white whitespace-nowrap">
-            Ledger<span className="lfx-gradient-text">FX</span>
+            Currency<span className="lfx-gradient-text">Fied</span>
           </span>
         </div>
         <div className="lfx-hairline mx-5 opacity-60" />
@@ -644,7 +707,7 @@ export default function App() {
                 <span className="flex items-center gap-2.5">
                   <BrandMark size={28} />
                   <span className="font-display text-lg font-semibold">
-                    Ledger<span className="lfx-gradient-text">FX</span>
+                    Currency<span className="lfx-gradient-text">Fied</span>
                   </span>
                 </span>
                 <button type="button" onClick={() => setMobileNavOpen(false)} aria-label="Close navigation menu" className="p-2 text-slate-500">
@@ -676,7 +739,7 @@ export default function App() {
             <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400 truncate">
               <span className="lg:hidden flex items-center gap-2 font-display font-semibold text-slate-900 dark:text-slate-100">
                 <BrandMark size={22} />
-                <span className="sr-only">LedgerFX</span>
+                <span className="sr-only">CurrencyFied</span>
               </span>
               <span className="hidden lg:inline">{authStatus?.user?.displayName ? `${authStatus.user.displayName}'s journal` : 'Personal MT5 Journal'}</span>
               <span className="hidden lg:inline text-slate-300 dark:text-slate-600" aria-hidden="true">/</span>
@@ -724,6 +787,10 @@ export default function App() {
             </button>
           </div>
         </header>
+
+        {data && (
+          <SyncStatusBanner accounts={data.accounts} wake={wake} tradeCounts={tradeCounts} onOpenAccounts={() => navigateTo('accounts')} />
+        )}
 
         {/* Status / Sync Toast Banner */}
         <AnimatePresence initial={false}>
@@ -819,10 +886,11 @@ export default function App() {
               )}
 
               {activeTab === 'journal' && (
-                <JournalView
+                <ReflectionsView
                   closedTrades={filteredClosedTrades}
                   settings={settings}
                   onSelectTrade={(t) => setSelectedTradeKey(t.key)}
+                  onStartQueue={() => { setPromptQueue(pendingReflections.slice(0, 10).map((t) => t.key)); setPromptOpen(true); }}
                 />
               )}
 
@@ -955,6 +1023,7 @@ export default function App() {
       {/* Trade Detail & Journal Drawer */}
       <TradeDetailDrawer
         trade={selectedTrade}
+        strategies={reflectStrategies}
         settings={settings}
         onClose={() => setSelectedTradeKey(null)}
         onViewChart={(t) => {
@@ -964,6 +1033,21 @@ export default function App() {
         }}
         onSaveJournal={handleSaveTradeJournal}
       />
+
+      {promptOpen && (() => {
+        const queued = promptQueue.map((k) => allClosedTrades.find((t) => t.key === k)).filter((t): t is ClosedTrade => Boolean(t));
+        return queued.length ? (
+          <ReflectionPrompt
+            trades={queued}
+            moreCount={Math.max(0, pendingReflections.length - queued.length)}
+            settings={settings}
+            strategies={reflectStrategies}
+            onSave={saveReflection}
+            onClose={closePrompt}
+            onOpenReflections={() => { closePrompt(); navigateTo('journal'); }}
+          />
+        ) : null;
+      })()}
 
       {/* On-Demand MT5 Onboarding Guide */}
       <OnboardingModal open={showOnboarding} onClose={() => setShowOnboarding(false)} />

@@ -64,7 +64,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
         </span>
       </div>
 
-      {state === 'verifying' && <p className="text-slate-600 dark:text-slate-300">LedgerFX is checking the login with the broker. This usually takes a few minutes.</p>}
+      {state === 'verifying' && <p className="text-slate-600 dark:text-slate-300">CurrencyFied is checking the login with the broker. This usually takes a few minutes.</p>}
 
       {info && state === 'failed' && (
         <div role="alert" className="rounded-md border border-red-200 dark:border-red-900 bg-red-50 dark:bg-red-950/30 p-3 space-y-2" data-testid="sync-error">
@@ -130,7 +130,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
           {type === 'master' && (
             <label className="flex items-start gap-2 text-amber-900 dark:text-amber-200">
               <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-              <span>{masterConsent?.text ?? 'A Master password can trade. I allow LedgerFX to store it encrypted.'}</span>
+              <span>{masterConsent?.text ?? 'A Master password can trade. I allow CurrencyFied to store it encrypted.'}</span>
             </label>
           )}
           <div className="flex gap-2">

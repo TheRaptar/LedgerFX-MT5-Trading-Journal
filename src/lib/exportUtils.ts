@@ -26,7 +26,7 @@ function triggerFileDownload(content: string | Blob, filename: string, mimeType:
 export function downloadTradesCsv(
   trades: ClosedTrade[],
   settings: UserSettings,
-  filename = `ledgerfx-trades-${new Date().toISOString().slice(0, 10)}.csv`,
+  filename = `currencyfied-trades-${new Date().toISOString().slice(0, 10)}.csv`,
 ): void {
   const headers = [
     'Position_ID',
@@ -92,7 +92,7 @@ export function downloadTradesCsv(
 
 export function downloadRawDealsCsv(
   deals: MT5Deal[],
-  filename = `ledgerfx-raw-mt5-deals-${new Date().toISOString().slice(0, 10)}.csv`,
+  filename = `currencyfied-raw-mt5-deals-${new Date().toISOString().slice(0, 10)}.csv`,
 ): void {
   const headers = [
     'DEAL_TICKET',
@@ -144,7 +144,7 @@ export function downloadJsonBackup(payload: unknown): void {
   const json = JSON.stringify(payload, null, 2);
   triggerFileDownload(
     json,
-    `ledgerfx-backup-${new Date().toISOString().slice(0, 10)}.json`,
+    `currencyfied-backup-${new Date().toISOString().slice(0, 10)}.json`,
     'application/json;charset=utf-8;',
   );
 }
@@ -364,5 +364,5 @@ export function generatePdfSummaryReport(
     { maxWidth: pageWidth - margin * 2 },
   );
 
-  doc.save(`ledgerfx-report-${new Date().toISOString().slice(0, 10)}.pdf`);
+  doc.save(`currencyfied-report-${new Date().toISOString().slice(0, 10)}.pdf`);
 }

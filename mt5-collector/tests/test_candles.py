@@ -43,6 +43,14 @@ class CandleTests(unittest.TestCase):
         self.assertEqual(m1.start, 1700000000 - C.M1_PAD)
         self.assertEqual(m1.key, "EURUSD")
 
+    def test_recent_symbol_runs_to_now_old_symbol_does_not(self):
+        now = 1700003600 + 10 * C.DAY
+        h1 = [x for x in C.plan_windows(self.deals(), [], now) if x.tf == "H1"][0]
+        self.assertEqual(h1.end, now)
+        far = 1700000000 + 400 * C.DAY
+        h1_old = [x for x in C.plan_windows(self.deals(), [], far) if x.tf == "H1"][0]
+        self.assertEqual(h1_old.end, 1700003600 + C.H1_AFTER)
+
     def test_no_trades_no_windows(self):
         self.assertEqual(C.plan_windows([], [], 1), [])
 

@@ -10,11 +10,11 @@ interface OnboardingModalProps {
 const STEPS = [
   {
     title: '01. Read-Only MetaTrader 5 Synchronisation',
-    body: 'LedgerFX connects strictly in read-only mode — it never places, modifies, or cancels orders. Link your MT5 accounts via an encrypted HTTPS Python Bridge, upload MT5 CSV deal exports, or verify with the built-in sandbox accounts. Credentials are encrypted at rest with AES-256-GCM and never exposed to the browser.',
+    body: 'CurrencyFied connects strictly in read-only mode — it never places, modifies, or cancels orders. Link your MT5 accounts via an encrypted HTTPS Python Bridge, upload MT5 CSV deal exports, or verify with the built-in sandbox accounts. Credentials are encrypted at rest with AES-256-GCM and never exposed to the browser.',
   },
   {
     title: '02. Position-ID Deal Grouping & Partial Fills',
-    body: 'In MetaTrader 5, scaling in or taking partial profits creates multiple deal tickets sharing a single Position ID. LedgerFX automatically aggregates all fills under one trade row with volume-weighted entry and exit prices, net P/L (including commissions and swaps), and expandable fill-level logs. Deposits and withdrawals are plotted on your equity curve without distorting win rate.',
+    body: 'In MetaTrader 5, scaling in or taking partial profits creates multiple deal tickets sharing a single Position ID. CurrencyFied automatically aggregates all fills under one trade row with volume-weighted entry and exit prices, net P/L (including commissions and swaps), and expandable fill-level logs. Deposits and withdrawals are plotted on your equity curve without distorting win rate.',
   },
   {
     title: '03. Transparent Metrics, Daily Psychology & AI Audit',
