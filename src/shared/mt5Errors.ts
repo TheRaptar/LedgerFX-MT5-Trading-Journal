@@ -81,21 +81,21 @@ export function describeSyncError(code: SyncErrorCode, ctx: { passwordType?: 'in
         code, retryable: true, needsUserAction: false,
         title: 'Could not reach the broker server',
         cause: 'The sync worker could not open a connection to the trade server. It may be down for maintenance, or block data-centre addresses.',
-        fixes: ['LedgerFX will retry automatically.', 'If it keeps failing for a day, the broker may block cloud IP ranges; use the Windows collector or CSV import.'],
+        fixes: ['CurrencyFied will retry automatically.', 'If it keeps failing for a day, the broker may block cloud IP ranges; use the Windows collector or CSV import.'],
       };
     case 'ipc_timeout':
       return {
         code, retryable: true, needsUserAction: false,
         title: 'The MT5 terminal did not respond in time',
         cause: 'The terminal started but did not finish logging in before the timeout (-10005). This is usually temporary.',
-        fixes: ['LedgerFX will retry automatically.'],
+        fixes: ['CurrencyFied will retry automatically.'],
       };
     case 'terminal_unavailable':
       return {
         code, retryable: true, needsUserAction: false,
         title: 'Sync worker problem',
         cause: 'The MT5 terminal could not be started on the sync worker. This is not caused by your account details.',
-        fixes: ['LedgerFX will retry automatically; the operator has been flagged in the worker log.'],
+        fixes: ['CurrencyFied will retry automatically; the operator has been flagged in the worker log.'],
       };
     case 'account_disabled':
       return {
@@ -115,15 +115,15 @@ export function describeSyncError(code: SyncErrorCode, ctx: { passwordType?: 'in
       return {
         code, retryable: false, needsUserAction: false,
         title: 'History was fetched but could not be saved',
-        cause: 'The data failed LedgerFX validation and nothing was changed.',
+        cause: 'The data failed CurrencyFied validation and nothing was changed.',
         fixes: ['Try Sync now again; if it repeats, contact the operator with the time shown.'],
       };
     default:
       return {
         code: 'unknown', retryable: true, needsUserAction: false,
         title: 'Sync failed for an unknown reason',
-        cause: 'The worker reported an error LedgerFX does not recognise yet.',
-        fixes: ['LedgerFX will retry automatically.', 'If it keeps failing, check the login details or use CSV import.'],
+        cause: 'The worker reported an error CurrencyFied does not recognise yet.',
+        fixes: ['CurrencyFied will retry automatically.', 'If it keeps failing, check the login details or use CSV import.'],
       };
   }
 }

@@ -53,7 +53,7 @@ import MetaTrader5 as mt5
 from datetime import datetime, timezone
 from fastapi import FastAPI, HTTPException
 
-app = FastAPI(title="LedgerFX Read-Only MT5 Bridge")
+app = FastAPI(title="CurrencyFied Read-Only MT5 Bridge")
 
 @app.post("/history")
 def fetch_history(payload: dict):
@@ -89,7 +89,7 @@ type ConnectionChoice = 'collector' | 'bridge_https' | 'csv_import' | 'mt5_sandb
 
 const CONNECTION_DESCRIPTIONS: Record<ConnectionChoice, string> = {
   collector:
-    'Recommended for real data. You sign in to MT5 with the Investor (read-only) password inside your own MT5 terminal; the LedgerFX collector reads the history and pushes it here with a revocable token. No password is ever entered into or stored by this app.',
+    'Recommended for real data. You sign in to MT5 with the Investor (read-only) password inside your own MT5 terminal; the CurrencyFied collector reads the history and pushes it here with a revocable token. No password is ever entered into or stored by this app.',
   bridge_https:
     'Connects over TLS to your self-hosted Python MetaTrader 5 bridge running beside your desktop MT5 terminal for automated live/demo history pulls.',
   csv_import:
@@ -157,10 +157,18 @@ export function AccountsView({
 
   useEffect(() => {
     if (initialOpenLinkForm) {
-      setShowLinkForm(true);
+      if (managedConnect) setShowConnect(true); else setShowLinkForm(true);
       onConsumeInitialOpenLinkForm?.();
     }
-  }, [initialOpenLinkForm, onConsumeInitialOpenLinkForm]);
+  }, [initialOpenLinkForm, onConsumeInitialOpenLinkForm, managedConnect]);
+
+  /** The one way to add an account: the guided connect flow, or the manual form when managed sync is unavailable. */
+  function startAdd() {
+    setFormError(null);
+    setFormSuccess(null);
+    if (managedConnect) setShowConnect((v) => !v);
+    else setShowLinkForm((v) => !v);
+  }
 
   async function handleLinkAccount(e: React.FormEvent) {
     e.preventDefault();
@@ -306,39 +314,29 @@ export function AccountsView({
             Read-only broker connections · AES-256-GCM encrypted credentials · Zero order execution capability
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
-          {managedConnect && (
+        {accounts.length > 0 && (
+          <div className="flex flex-wrap gap-2">
             <button
               type="button"
-              onClick={() => setShowConnect((v) => !v)}
+              onClick={startAdd}
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white whitespace-nowrap shrink-0"
             >
               <Plus className="w-4 h-4" aria-hidden="true" />
-              Connect MT5 account
+              Add account
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setShowLinkForm((v) => !v);
-              setFormError(null);
-            }}
-            className={`inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md whitespace-nowrap shrink-0 ${managedConnect ? 'border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800' : 'bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white'}`}
-          >
-            <Plus className="w-4 h-4" aria-hidden="true" />
-            {managedConnect ? 'Add for CSV or collector' : 'Link MT5 Account'}
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {showConnect && (
         <ConnectMt5Wizard
           masterConsent={masterConsent}
           onClose={() => setShowConnect(false)}
+          onUseManual={() => { setShowConnect(false); setShowLinkForm(true); setFormError(null); }}
           onConnected={(payload) => {
             onRefreshBootstrap(payload);
             setShowConnect(false);
-            setFormSuccess('Account added. LedgerFX is verifying the login and will import your history in a few minutes.');
+            setFormSuccess('Account added. CurrencyFied is verifying the login and will import your history right away. Progress is shown at the top of the page.');
           }}
         />
       )}
@@ -591,19 +589,16 @@ export function AccountsView({
               No MT5 accounts linked yet
             </h2>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-md mx-auto">
-              {managedConnect ? 'Connect a live, funded or demo MetaTrader 5 account with its login, server and Investor password. LedgerFX imports your history and keeps it up to date. You can also import a CSV export.' : 'Link your live or demo MetaTrader 5 account using its login number and server name, then import its real history with the read-only collector or a CSV export.'}
+              {managedConnect ? 'Connect a live, funded or demo MetaTrader 5 account with its login, server and Investor password. CurrencyFied imports your history and keeps it up to date. You can also import a CSV export.' : 'Link your live or demo MetaTrader 5 account using its login number and server name, then import its real history with the read-only collector or a CSV export.'}
             </p>
-            {!showLinkForm && (
+            {!showLinkForm && !showConnect && (
               <button
                 type="button"
-                onClick={() => {
-                  setShowLinkForm(true);
-                  setFormError(null);
-                }}
+                onClick={startAdd}
                 className="mt-4 inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white"
               >
                 <Plus className="w-4 h-4" aria-hidden="true" />
-                Link MT5 Account
+                Add account
               </button>
             )}
           </div>
@@ -812,7 +807,7 @@ export function AccountsView({
                       );
                     })()}
                     <p className="text-slate-600 dark:text-slate-400">
-                      The URL uses this site&apos;s address. If LedgerFX runs on another machine than the one hosting it publicly, set{' '}
+                      The URL uses this site&apos;s address. If CurrencyFied runs on another machine than the one hosting it publicly, set{' '}
                       <span className="font-mono">APP_URL</span> on the server so the URL is reachable from your Windows PC (HTTPS required except localhost).
                     </p>
                     <button

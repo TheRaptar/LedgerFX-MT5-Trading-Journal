@@ -67,7 +67,7 @@ try {
     await page.getByLabel('I stored this code somewhere safe.').check();
     await page.getByRole('button', { name: 'Continue to my journal' }).click();
     await page.goto(BASE + '/#/accounts');
-    await page.getByRole('button', { name: 'Connect MT5 account' }).first().click();
+    await page.getByRole('button', { name: 'Add account' }).first().click();
     await page.getByLabel('MT5 login number').fill(login);
     await page.locator('#mt5-server').fill('Pepperstone-Demo');
     await page.locator('#mt5-pw').fill('inv-secret-pw');

@@ -1,7 +1,9 @@
 import { TradeScreenshots } from './TradeScreenshots.tsx';
 import React, { useEffect, useState } from 'react';
 import { m } from 'motion/react';
-import { X, Save, Lock } from 'lucide-react';
+import { X, Save, Lock, CircleCheck, CircleDashed } from 'lucide-react';
+import { ReflectionQuestions } from './ReflectionQuestions.tsx';
+import { STATUS_LABEL, reflectionProgress, reflectionValuesOf, type ReflectionValues } from '../shared/reflection.ts';
 import type { ClosedTrade, TradeJournalEntry, UserSettings } from '../shared/types.ts';
 import {
   formatCurrency,
@@ -14,6 +16,8 @@ interface TradeDetailDrawerProps {
   settings: UserSettings;
   onClose: () => void;
   onViewChart?: (trade: ClosedTrade) => void;
+  /** Strategies the user has already used, offered as suggestions. */
+  strategies?: string[];
   onSaveJournal: (
     accountId: string,
     positionId: number,
@@ -35,18 +39,17 @@ export function TradeDetailDrawer({
   settings,
   onClose,
   onViewChart,
+  strategies = [],
   onSaveJournal,
 }: TradeDetailDrawerProps) {
-  const [strategy, setStrategy] = useState('');
+  const [refl, setRefl] = useState<ReflectionValues>(reflectionValuesOf(null));
+  const [dismissed, setDismissed] = useState(false);
   const [tagsInput, setTagsInput] = useState('');
   const [initialRisk, setInitialRisk] = useState('');
   const [manualSl, setManualSl] = useState('');
   const [manualEntry, setManualEntry] = useState('');
   const [outcomeOverride, setOutcomeOverride] = useState<'auto' | 'win' | 'loss' | 'breakeven'>('auto');
   const [sessionOverride, setSessionOverride] = useState('');
-  const [rationale, setRationale] = useState('');
-  const [emotions, setEmotions] = useState('');
-  const [mistakes, setMistakes] = useState('');
   const [notes, setNotes] = useState('');
   const [saving, setSaving] = useState(false);
   const [savedBanner, setSavedBanner] = useState(false);
@@ -54,7 +57,8 @@ export function TradeDetailDrawer({
   useEffect(() => {
     if (!trade) return;
     const j = trade.journal;
-    setStrategy(j?.strategy ?? '');
+    setRefl(reflectionValuesOf(j));
+    setDismissed(Boolean(j?.reflectionDismissed));
     setTagsInput((j?.tags ?? []).join(', '));
     setInitialRisk(
       j?.initialRiskCurrency !== null && j?.initialRiskCurrency !== undefined
@@ -69,9 +73,6 @@ export function TradeDetailDrawer({
     );
     setOutcomeOverride(j?.outcomeOverride ?? 'auto');
     setSessionOverride(j?.sessionOverride ?? '');
-    setRationale(j?.rationale ?? '');
-    setEmotions(j?.emotions ?? '');
-    setMistakes(j?.mistakes ?? '');
     setNotes(j?.notes ?? '');
     setSavedBanner(false);
   }, [trade]);
@@ -86,15 +87,16 @@ export function TradeDetailDrawer({
   }, [trade, onClose]);
 
   if (!trade) return null;
+  const progress = reflectionProgress({ ...(trade.journal ?? ({} as TradeJournalEntry)), ...refl, reflectionDismissed: dismissed } as TradeJournalEntry);
 
-  async function handleSubmit(e: React.FormEvent) {
+  async function handleSubmit(e: React.FormEvent, skip = false) {
     e.preventDefault();
     if (!trade) return;
     setSaving(true);
     setSavedBanner(false);
     try {
       await onSaveJournal(trade.accountId, trade.positionId, {
-        strategy: strategy.trim(),
+        strategy: refl.strategy.trim(),
         tags: tagsInput
           .split(',')
           .map((t) => t.trim())
@@ -104,11 +106,16 @@ export function TradeDetailDrawer({
         manualEntryOverride: manualEntry.trim() ? Number(manualEntry) : null,
         outcomeOverride,
         sessionOverride,
-        rationale,
-        emotions,
-        mistakes,
+        rationale: refl.rationale.trim(),
+        emotions: refl.emotions.trim(),
+        mistakes: refl.mistakes.trim(),
+        entryConfirmation: refl.entryConfirmation.trim(),
+        followedPlan: refl.followedPlan,
+        lessonsLearned: refl.lessonsLearned.trim(),
+        reflectionDismissed: skip,
         notes,
       });
+      setDismissed(skip);
       setSavedBanner(true);
     } catch {
       // Handled by parent App banner / auth redirect
@@ -294,161 +301,72 @@ export function TradeDetailDrawer({
 
           {/* Editable Journal & Strategy Form */}
           <form onSubmit={handleSubmit} className="space-y-4 pt-2 border-t border-slate-200 dark:border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              Trade Journal & Risk Attribution
-            </h3>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Strategy / Setup Label
-                </label>
-                <input
-                  list="strategy-suggestions"
-                  value={strategy}
-                  onChange={(e) => setStrategy(e.target.value)}
-                  placeholder="e.g. London Breakout"
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-                <datalist id="strategy-suggestions">
-                  {SUGGESTED_STRATEGIES.map((s) => (
-                    <option key={s} value={s} />
-                  ))}
-                </datalist>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Tags (comma-separated)
-                </label>
-                <input
-                  value={tagsInput}
-                  onChange={(e) => setTagsInput(e.target.value)}
-                  placeholder="A+ Setup, Partial Exit, News"
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Initial Risk ({settings.currencySymbol} for R-Multiple)
-                </label>
-                <input
-                  type="number"
-                  step="0.01"
-                  min="0"
-                  value={initialRisk}
-                  onChange={(e) => setInitialRisk(e.target.value)}
-                  placeholder="e.g. 150.00"
-                  className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Manual Stop-Loss Override (optional)
-                </label>
-                <input
-                  type="number"
-                  step="0.00001"
-                  value={manualSl}
-                  onChange={(e) => setManualSl(e.target.value)}
-                  placeholder={trade.sl ? String(trade.sl) : 'Not captured by broker'}
-                  className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Outcome Classification
-                </label>
-                <select
-                  value={outcomeOverride}
-                  onChange={(e) => setOutcomeOverride(e.target.value as 'auto' | 'win' | 'loss' | 'breakeven')}
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                >
-                  <option value="auto">Automatic (from Net P/L)</option>
-                  <option value="win">Win</option>
-                  <option value="loss">Loss</option>
-                  <option value="breakeven">Break-Even</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Market Session Override
-                </label>
-                <select
-                  value={sessionOverride}
-                  onChange={(e) => setSessionOverride(e.target.value)}
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                >
-                  <option value="">Automatic ({trade.session})</option>
-                  <option value="Asia">Asia</option>
-                  <option value="London">London</option>
-                  <option value="London/NY Overlap">London/NY Overlap</option>
-                  <option value="New York">New York</option>
-                  <option value="Off-Hours">Off-Hours</option>
-                </select>
-              </div>
+            <div className="flex items-center justify-between gap-3">
+              <h3 className="text-sm font-semibold text-slate-900 dark:text-slate-100">Trade reflection</h3>
+              <span
+                className={`inline-flex items-center gap-1.5 text-[11px] font-medium px-2 py-0.5 rounded-full ring-1 ${
+                  progress.status === 'complete'
+                    ? 'bg-emerald-500/10 ring-emerald-500/25 text-emerald-700 dark:text-emerald-300'
+                    : 'bg-amber-500/10 ring-amber-500/25 text-amber-700 dark:text-amber-300'
+                }`}
+                data-testid="reflection-status"
+              >
+                {progress.status === 'complete' ? <CircleCheck className="w-3 h-3" aria-hidden="true" /> : <CircleDashed className="w-3 h-3" aria-hidden="true" />}
+                {dismissed && progress.status !== 'complete' ? STATUS_LABEL.skipped : STATUS_LABEL[progress.status]} · {progress.answered}/{progress.total}
+              </span>
             </div>
+            <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">Answer now or come back later: nothing is lost, and unanswered questions wait in Reflections.</p>
+
+            <ReflectionQuestions idPrefix={`drawer-${trade.key}`} values={refl} onChange={(p) => setRefl((v) => ({ ...v, ...p }))} strategies={[...new Set([...strategies, ...SUGGESTED_STRATEGIES])]} />
+
+            <details className="rounded-md border border-slate-200 dark:border-slate-800 px-3 py-2 group">
+              <summary className="cursor-pointer text-xs font-medium text-slate-700 dark:text-slate-300">Risk, tags and overrides</summary>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 pt-3">
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Tags (comma-separated)</label>
+                  <input value={tagsInput} onChange={(e) => setTagsInput(e.target.value)} placeholder="A+ Setup, Partial Exit, News" className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Initial Risk ({settings.currencySymbol} for R-Multiple)</label>
+                  <input type="number" step="0.01" min="0" value={initialRisk} onChange={(e) => setInitialRisk(e.target.value)} placeholder="e.g. 150.00" className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Manual Stop-Loss Override (optional)</label>
+                  <input type="number" step="0.00001" value={manualSl} onChange={(e) => setManualSl(e.target.value)} placeholder={trade.sl ? String(trade.sl) : 'Not captured by broker'} className="w-full px-3 py-2 text-xs font-mono tabular-nums rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100" />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Outcome Classification</label>
+                  <select value={outcomeOverride} onChange={(e) => setOutcomeOverride(e.target.value as 'auto' | 'win' | 'loss' | 'breakeven')} className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                    <option value="auto">Automatic (from Net P/L)</option>
+                    <option value="win">Win</option>
+                    <option value="loss">Loss</option>
+                    <option value="breakeven">Break-Even</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Market Session Override</label>
+                  <select value={sessionOverride} onChange={(e) => setSessionOverride(e.target.value)} className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100">
+                    <option value="">Automatic ({trade.session})</option>
+                    <option value="Asia">Asia</option>
+                    <option value="London">London</option>
+                    <option value="London/NY Overlap">London/NY Overlap</option>
+                    <option value="New York">New York</option>
+                    <option value="Off-Hours">Off-Hours</option>
+                  </select>
+                </div>
+              </div>
+            </details>
 
             <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Trade Rationale
-              </label>
-              <textarea
-                rows={2}
-                value={rationale}
-                onChange={(e) => setRationale(e.target.value)}
-                placeholder="Why did you enter this setup? Structure, confluence, catalyst..."
-                className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-              />
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Emotional State
-                </label>
-                <input
-                  value={emotions}
-                  onChange={(e) => setEmotions(e.target.value)}
-                  placeholder="Calm, FOMO, impatient, confident..."
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-              <div>
-                <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                  Mistakes / Rule Deviations
-                </label>
-                <input
-                  value={mistakes}
-                  onChange={(e) => setMistakes(e.target.value)}
-                  placeholder="Moved stop early, oversized, none..."
-                  className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">
-                Post-Trade Notes & Lessons
-              </label>
-              <textarea
-                rows={3}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-                placeholder="Key takeaway to review before taking this setup again..."
-                className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100"
-              />
+              <label className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Additional notes</label>
+              <textarea rows={2} value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything else worth remembering about this trade..." className="w-full px-3 py-2 text-xs rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100" />
             </div>
 
             <TradeScreenshots accountId={trade.accountId} positionId={trade.positionId} />
 
             {savedBanner && (
               <p role="status" className="text-xs text-emerald-700 dark:text-emerald-400 font-medium">
-                Journal entry saved and persisted to local encrypted database.
+                Reflection saved to your private journal.
               </p>
             )}
 
@@ -460,6 +378,17 @@ export function TradeDetailDrawer({
                   className="px-4 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-slate-800 whitespace-nowrap"
                 >
                   View on chart
+                </button>
+              )}
+              {progress.status !== 'complete' && !dismissed && (
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={(e) => void handleSubmit(e as unknown as React.FormEvent, true)}
+                  className="px-4 py-2 text-xs font-medium rounded-md text-slate-500 hover:text-slate-800 dark:hover:text-slate-200 whitespace-nowrap"
+                  title="Stop asking about this trade. You can still answer it any time."
+                >
+                  Skip this trade
                 </button>
               )}
               <button
@@ -475,7 +404,7 @@ export function TradeDetailDrawer({
                 className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 hover:bg-slate-800 dark:bg-blue-600 dark:hover:bg-blue-500 text-white disabled:opacity-60 whitespace-nowrap"
               >
                 <Save className="w-3.5 h-3.5" aria-hidden="true" />
-                {saving ? 'Saving...' : 'Save Journal Entry'}
+                {saving ? 'Saving...' : 'Save reflection'}
               </button>
             </div>
           </form>

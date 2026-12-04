@@ -230,6 +230,7 @@ export function ChartView({ accounts, closedTrades, settings, focusTrade, onOpen
   const [selDrawing, setSelDrawing] = useState<string | null>(null);
   const [drawColor, setDrawColor] = useState(DRAWING_COLORS[0]);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
+  const [saved, setSaved] = useState<Array<{ symbol: string; count: number; updatedAt: string }>>([]);
   const dirty = useRef(false);
   const saveTimer = useRef<number | undefined>(undefined);
   const drawSymbol = useRef('');
@@ -255,6 +256,14 @@ export function ChartView({ accounts, closedTrades, settings, focusTrade, onOpen
     return () => { live = false; };
   }, [symbol, flush]);
   useEffect(() => () => { void flush(); }, [flush]);
+  // Overview of every instrument the user has drawn on; refreshed shortly after drawings change.
+  useEffect(() => {
+    let live = true;
+    const id = window.setTimeout(() => {
+      api.getChartDrawingSummary().then((r) => { if (live) setSaved(r.summary); }).catch(() => undefined);
+    }, 1500);
+    return () => { live = false; window.clearTimeout(id); };
+  }, [drawings]);
   const changeDrawings = (next: Drawing[]) => {
     setDrawings(next);
     dirty.current = true;
@@ -439,7 +448,7 @@ export function ChartView({ accounts, closedTrades, settings, focusTrade, onOpen
                         : noCandles ? (
                           <div className="max-w-md space-y-2">
                             <p className="font-semibold text-slate-900 dark:text-slate-100">Historical candle data unavailable for {symbol}</p>
-                            <p className="text-sm text-slate-600 dark:text-slate-300">LedgerFX only draws real broker candles that your MT5 sync exports. None are stored for this instrument on this account yet. Run a sync again after updating; no prices are ever generated or estimated.</p>
+                            <p className="text-sm text-slate-600 dark:text-slate-300">CurrencyFied only draws real broker candles that your MT5 sync exports. None are stored for this instrument on this account yet. Run a sync again after updating; no prices are ever generated or estimated.</p>
                           </div>
                         ) : loading ? <p className="text-sm text-slate-500">Loading candles…</p>
                         : loadErr ? <p className="text-sm text-rose-600">{loadErr}</p>
@@ -492,7 +501,7 @@ export function ChartView({ accounts, closedTrades, settings, focusTrade, onOpen
                     {selected.isPartial ? ' · partial close' : ''}
                   </p>
                   {tradeOutside && <p className="text-[11px] text-amber-600 dark:text-amber-400">Stored candles for {symbol} don't fully cover this trade ({c ? `${fmtCov(c.fromUtc)} to ${fmtCov(c.toUtc)}` : ''}). Markers outside that range stay hidden.</p>}
-                  <button type="button" onClick={() => onOpenTrade(selected)} className={`${btn} ${btnIdle} h-8 px-3 w-full`}>Open journal entry</button>
+                  <button type="button" onClick={() => onOpenTrade(selected)} className={`${btn} ${btnIdle} h-8 px-3 w-full`}>Open reflection and journal</button>
                 </div>
               ) : (
                 <p className="text-xs text-slate-500">Select a marker on the chart, a trade below, or use the arrows to jump through your trades.</p>
@@ -508,6 +517,22 @@ export function ChartView({ accounts, closedTrades, settings, focusTrade, onOpen
                   </li>
                 ))}
               </ul>
+
+              {saved.length > 0 && (
+                <div data-testid="saved-analysis">
+                  <h3 className="font-display text-xs font-semibold text-slate-900 dark:text-slate-50 mb-1">Saved analysis</h3>
+                  <ul className="divide-y divide-slate-100 dark:divide-slate-800 -mx-1" aria-label="Instruments with saved drawings">
+                    {saved.map((d) => (
+                      <li key={d.symbol}>
+                        <button type="button" onClick={() => { setSymbol(d.symbol); setSelKey(null); }} aria-current={d.symbol === symbol} className={`w-full text-left px-1 py-1.5 flex items-center justify-between gap-2 text-xs hover:bg-slate-50 dark:hover:bg-slate-800/60 ${d.symbol === symbol ? 'bg-blue-500/10' : ''}`}>
+                          <span className="font-mono">{d.symbol}</span>
+                          <span className="text-slate-500">{d.count} drawing{d.count === 1 ? '' : 's'}{d.updatedAt ? ` · ${new Intl.DateTimeFormat('en-GB', { timeZone: settings.displayTimeZone, day: '2-digit', month: 'short' }).format(new Date(d.updatedAt))}` : ''}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
               <p className="text-[11px] leading-relaxed text-slate-500">
                 {c ? `Candles stored ${fmtCov(c.fromUtc)} to ${fmtCov(c.toUtc)}${lastCandle ? '' : ''}. ` : ''}

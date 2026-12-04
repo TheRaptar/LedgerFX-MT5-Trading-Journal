@@ -358,7 +358,7 @@ export function parseMT5CsvDeals(
   }
   if (iPos === -1) {
     warnings.push(
-      'No position-id column found: each deal would be treated as its own position, so trades cannot be paired. Export with DEAL_POSITION_ID (use the LedgerFX collector).',
+      'No position-id column found: each deal would be treated as its own position, so trades cannot be paired. Export with DEAL_POSITION_ID (use the CurrencyFied collector).',
     );
   }
 

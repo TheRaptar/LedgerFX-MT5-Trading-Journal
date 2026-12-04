@@ -198,13 +198,15 @@ export function DashboardView({
                 <p className="text-sm text-slate-500 dark:text-slate-400 max-w-xs">
                   Your newest closed trades will rise here as a 3D skyline once an account has synchronised.
                 </p>
-                <button
-                  type="button"
-                  onClick={() => onNavigate('accounts:link')}
-                  className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white"
-                >
-                  Connect an MT5 account
-                </button>
+                {accounts.length === 0 && (
+                  <button
+                    type="button"
+                    onClick={() => onNavigate('accounts:link')}
+                    className="px-4 py-2 text-xs font-semibold rounded-lg bg-slate-900 text-white"
+                  >
+                    Add account
+                  </button>
+                )}
               </div>
             )}
           </Suspense>
@@ -298,13 +300,15 @@ export function DashboardView({
             Link an MT5 account, synchronise historical deals, import an MT5 CSV statement, or adjust
             your active filters to view your equity curve and performance analytics.
           </p>
-          <button
-            type="button"
-            onClick={() => onNavigate('accounts:link')}
-            className="mt-4 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500"
-          >
-            Link MT5 Account
-          </button>
+          {accounts.length === 0 && (
+            <button
+              type="button"
+              onClick={() => onNavigate('accounts:link')}
+              className="mt-4 px-4 py-2 text-xs font-medium rounded-md bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500"
+            >
+              Add account
+            </button>
+          )}
         </div>
       ) : (
         <DashboardCharts

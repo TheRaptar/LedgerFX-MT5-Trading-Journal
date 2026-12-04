@@ -12,7 +12,7 @@ import { classifyMt5Failure, describeSyncError, isSyncErrorCode, type SyncErrorC
 
 export const MASTER_CONSENT_VERSION = 'master-v1';
 export const MASTER_CONSENT_TEXT =
-  'I understand a Master password can place and close trades. LedgerFX only reads history and never sends orders, but if this password leaks, someone could trade my account. I choose to store it encrypted so automatic sync works.';
+  'I understand a Master password can place and close trades. CurrencyFied only reads history and never sends orders, but if this password leaks, someone could trade my account. I choose to store it encrypted so automatic sync works.';
 export const DEFAULT_SYNC_INTERVAL_MIN = 720;
 export const MIN_SYNC_INTERVAL_MIN = 360;
 
@@ -158,7 +158,7 @@ export const userOps = {
 
   /** Replaces this store's content with a dump. Returns the accounts that need their sync queued again. */
   importAll(db: SyncDb, _ctx: UserCtx, dump: { version?: number; tables?: Record<string, Array<Record<string, unknown>>> }): Array<{ accountId: string; nextDueUtc: string }> {
-    if (!dump || dump.version !== 1 || typeof dump.tables !== 'object' || !dump.tables) throw new Error('Not a LedgerFX backup.');
+    if (!dump || dump.version !== 1 || typeof dump.tables !== 'object' || !dump.tables) throw new Error('Not a CurrencyFied backup.');
     db.transaction(() => {
       for (const t of BACKUP_TABLES) db.exec(`DELETE FROM ${t}`);
       for (const t of BACKUP_TABLES) {
@@ -275,7 +275,7 @@ export const userOps = {
       ).run(
         once ? 'idle' : 'connected', now.toISOString(),
         once ? null : nextSlot(now, interval).toISOString(),
-        once ? 'Imported once. The password was deleted and will not be used again.' : 'Connected. LedgerFX syncs this account automatically.',
+        once ? 'Imported once. The password was deleted and will not be used again.' : 'Connected. CurrencyFied syncs this account automatically.',
         report.accountId,
       );
       if (once) appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'One-time import finished; password deleted.');

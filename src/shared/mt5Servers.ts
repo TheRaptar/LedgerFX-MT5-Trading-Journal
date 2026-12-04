@@ -66,7 +66,7 @@ export function detectServer(serverName: string): ServerDetection {
       profile: null, confidence: 'none',
       guidance: [
         'We do not recognise this server. That is fine: enter it exactly as your broker shows it.',
-        'LedgerFX cannot tell in advance whether it issues an Investor password; the connection test will find out.',
+        'CurrencyFied cannot tell in advance whether it issues an Investor password; the connection test will find out.',
       ],
     };
   }

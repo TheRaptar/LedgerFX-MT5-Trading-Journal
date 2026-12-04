@@ -176,7 +176,7 @@ function RecoveryCodeStep({ code, onDone }: { code: string; onDone: () => void }
         <div>
           <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Save your recovery code</h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-            LedgerFX cannot email you a reset link. If you forget your password, this code is the only way to get back in. It is shown once.
+            CurrencyFied cannot email you a reset link. If you forget your password, this code is the only way to get back in. It is shown once.
           </p>
         </div>
       </div>
@@ -256,7 +256,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
     }
   }
 
-  const title = mode === 'signin' ? 'Sign in to LedgerFX' : mode === 'create' ? 'Create your account' : 'Reset your password';
+  const title = mode === 'signin' ? 'Sign in to CurrencyFied' : mode === 'create' ? 'Create your account' : 'Reset your password';
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
 
   return (
@@ -347,7 +347,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
             </div>
             <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="leading-relaxed">LedgerFX only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.</p>
+              <p className="leading-relaxed">CurrencyFied only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.</p>
             </div>
           </>
         )}

@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { reflectionProgress, STATUS_LABEL } from '../shared/reflection.ts';
 import { SidePill } from '../components/fx/SidePill.tsx';
 import {
   ArrowUpDown,
@@ -275,7 +276,7 @@ export function TradeHistoryView({
                         <ArrowUpDown className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </th>
-                    <th className="py-2.5 pr-3 font-medium text-right">Journal</th>
+                    <th className="py-2.5 pr-3 font-medium text-right">Reflection</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -366,17 +367,25 @@ export function TradeHistoryView({
                             </div>
                           </td>
                           <td className="py-2.5 pr-3 text-right">
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                onSelectTrade(t);
-                              }}
-                              aria-label={`Edit journal for position ${t.positionId}`}
-                              className="p-1.5 text-slate-500 hover:text-blue-700 dark:text-slate-400 dark:hover:text-blue-400"
-                            >
-                              <FileEdit className="w-3.5 h-3.5" />
-                            </button>
+                            {(() => {
+                              const rp = reflectionProgress(t.journal);
+                              const tone = rp.status === 'complete' ? 'text-emerald-600 dark:text-emerald-400' : rp.status === 'skipped' ? 'text-slate-500' : rp.status === 'partial' ? 'text-blue-600 dark:text-blue-400' : 'text-amber-600 dark:text-amber-400';
+                              return (
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    onSelectTrade(t);
+                                  }}
+                                  aria-label={`${STATUS_LABEL[rp.status]}: reflection for position ${t.positionId}`}
+                                  title={`${STATUS_LABEL[rp.status]} (${rp.answered}/${rp.total} answered)`}
+                                  className={`inline-flex items-center gap-1 px-1.5 py-1 text-[11px] font-medium rounded hover:bg-slate-100 dark:hover:bg-slate-800 ${tone}`}
+                                >
+                                  <FileEdit className="w-3.5 h-3.5" />
+                                  {rp.answered}/{rp.total}
+                                </button>
+                              );
+                            })()}
                           </td>
                         </tr>
 

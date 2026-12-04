@@ -92,6 +92,15 @@ function migrateSchema(db: SyncDb): void {
   for (const [name, def] of managedCols) {
     if (!cols.includes(name)) db.exec(`ALTER TABLE mt5_accounts ADD COLUMN ${name} ${def}`);
   }
+  const tjCols = (db.prepare('PRAGMA table_info(trade_journals)').all() as Array<{ name: string }>).map((c) => c.name);
+  for (const [name, def] of [
+    ['entry_confirmation', "TEXT NOT NULL DEFAULT ''"],
+    ['followed_plan', "TEXT NOT NULL DEFAULT ''"],
+    ['lessons_learned', "TEXT NOT NULL DEFAULT ''"],
+    ['reflection_dismissed', 'INTEGER NOT NULL DEFAULT 0'],
+  ] as Array<[string, string]>) {
+    if (tjCols.length && !tjCols.includes(name)) db.exec(`ALTER TABLE trade_journals ADD COLUMN ${name} ${def}`);
+  }
   db.exec(`
     CREATE TABLE IF NOT EXISTS user_profile (
       id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -256,6 +265,10 @@ function initSchema(db: SyncDb): void {
       mistakes TEXT NOT NULL DEFAULT '',
       notes TEXT NOT NULL DEFAULT '',
       session_override TEXT NOT NULL DEFAULT '',
+      entry_confirmation TEXT NOT NULL DEFAULT '',
+      followed_plan TEXT NOT NULL DEFAULT '',
+      lessons_learned TEXT NOT NULL DEFAULT '',
+      reflection_dismissed INTEGER NOT NULL DEFAULT 0,
       updated_at_utc TEXT NOT NULL,
       PRIMARY KEY (account_id, position_id),
       FOREIGN KEY (account_id) REFERENCES mt5_accounts(id) ON DELETE CASCADE
@@ -567,8 +580,9 @@ export function upsertTradeJournal(db: SyncDb, j: TradeJournalEntry): void {
     `INSERT OR REPLACE INTO trade_journals (
       account_id, position_id, strategy, tags_json, initial_risk_currency,
       manual_sl_override, manual_entry_override, outcome_override, rationale,
-      emotions, mistakes, notes, session_override, updated_at_utc
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      emotions, mistakes, notes, session_override, updated_at_utc,
+      entry_confirmation, followed_plan, lessons_learned, reflection_dismissed
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
   ).run(
     j.accountId,
     j.positionId,
@@ -584,6 +598,10 @@ export function upsertTradeJournal(db: SyncDb, j: TradeJournalEntry): void {
     j.notes,
     j.sessionOverride,
     j.updatedAtUtc,
+    j.entryConfirmation ?? '',
+    j.followedPlan ?? '',
+    j.lessonsLearned ?? '',
+    j.reflectionDismissed ? 1 : 0,
   );
 }
 
@@ -861,6 +879,10 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     mistakes: String(r.mistakes ?? ''),
     notes: String(r.notes ?? ''),
     sessionOverride: String(r.session_override ?? ''),
+    entryConfirmation: String(r.entry_confirmation ?? ''),
+    followedPlan: (['yes', 'partly', 'no'].includes(String(r.followed_plan)) ? String(r.followed_plan) : '') as TradeJournalEntry['followedPlan'],
+    lessonsLearned: String(r.lessons_learned ?? ''),
+    reflectionDismissed: Number(r.reflection_dismissed ?? 0) === 1,
     updatedAtUtc: String(r.updated_at_utc),
   }));
 

@@ -1,5 +1,5 @@
 import type { AppLike, NextLike, ReqLike as Request, ResLike as Response } from './web.ts';
-import { candleCoverage, getDrawings, putDrawings, queryCandles } from './candles.ts';
+import { candleCoverage, drawingSummary, getDrawings, putDrawings, queryCandles } from './candles.ts';
 import type { BaseTimeframe } from '../src/shared/marketTypes.ts';
 import {
   DEFAULT_SETTINGS,
@@ -466,7 +466,7 @@ export function registerRoutes(app: AppLike): void {
   });
 
 
-  // ---- LedgerFX-managed MT5 connection (encrypted credentials, synced by the sync worker; read-only) ----
+  // ---- CurrencyFied-managed MT5 connection (encrypted credentials, synced by the sync worker; read-only) ----
   const storeOf = (req: Request): string => {
     const h = req.headers['x-ledgerfx-store'];
     return typeof h === 'string' && h ? h : 'primary';
@@ -530,8 +530,9 @@ export function registerRoutes(app: AppLike): void {
       return;
     }
     await notifyQueue(storeOf(req), id, nextDueUtc);
-    void wakeWorker();
-    res.status(201).json({ accountId: id, ...loadBootstrapPayload(db) });
+    // A freshly linked account starts importing right away (the cooldown is skipped; the daily cap still applies).
+    const wake = await wakeWorker(false, true);
+    res.status(201).json({ accountId: id, wake, ...loadBootstrapPayload(db) });
   });
 
   // Re-enter or replace the stored password (reconnect after a rejected login, or switch password type).
@@ -546,8 +547,8 @@ export function registerRoutes(app: AppLike): void {
       res.status(400).json({ error: err instanceof Error ? err.message : 'Could not save the password.' });
       return;
     }
-    void wakeWorker();
-    res.json(loadBootstrapPayload(db));
+    const wake = await wakeWorker(false, true);
+    res.json({ wake, ...loadBootstrapPayload(db) });
   });
 
   // Disconnect: deletes the stored password immediately; imported history stays.
@@ -565,8 +566,8 @@ export function registerRoutes(app: AppLike): void {
     const due = userOps.requestSyncNow(db, { storeName: storeOf(req) }, req.params.id);
     if (!due) { res.status(409).json({ error: 'This account has no stored login. Reconnect it first.' }); return; }
     await notifyQueue(storeOf(req), req.params.id, due);
-    void wakeWorker();
-    res.json(loadBootstrapPayload(db));
+    const wake = await wakeWorker(false, true);
+    res.json({ wake, ...loadBootstrapPayload(db) });
   });
 
   app.patch('/api/accounts/:id/sync-interval', requireAuth, (req: Request, res: Response) => {
@@ -727,7 +728,7 @@ export function registerRoutes(app: AppLike): void {
         res.json({
           importedDealsCount: 0,
           message: due
-            ? 'Sync requested. The LedgerFX worker will fetch new history shortly; this page updates by itself.'
+            ? 'Sync requested. The CurrencyFied worker will fetch new history shortly; this page updates by itself.'
             : 'This account has no stored login. Reconnect it to resume automatic sync.',
         });
         return;
@@ -1028,6 +1029,7 @@ export function registerRoutes(app: AppLike): void {
   });
 
   app.get('/api/chart/drawings', requireAuth, (req: Request, res: Response) => {
+    if (req.query.symbol === undefined) { res.json({ summary: drawingSummary(getDb()) }); return; }
     res.json({ drawings: getDrawings(getDb(), String(req.query.symbol ?? '')) });
   });
 
@@ -1128,6 +1130,10 @@ export function registerRoutes(app: AppLike): void {
       mistakes: String(body.mistakes ?? ''),
       notes: String(body.notes ?? ''),
       sessionOverride: String(body.sessionOverride ?? ''),
+      entryConfirmation: String(body.entryConfirmation ?? '').slice(0, 4000),
+      followedPlan: ['yes', 'partly', 'no'].includes(String(body.followedPlan)) ? (String(body.followedPlan) as 'yes' | 'partly' | 'no') : '',
+      lessonsLearned: String(body.lessonsLearned ?? '').slice(0, 4000),
+      reflectionDismissed: body.reflectionDismissed === true,
       updatedAtUtc: new Date().toISOString(),
     };
 

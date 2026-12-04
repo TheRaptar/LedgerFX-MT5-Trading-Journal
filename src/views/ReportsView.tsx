@@ -41,7 +41,7 @@ export function ReportsView({
   onRefreshBootstrap,
 }: ReportsViewProps) {
   const [preset, setPreset] = useState<'monthly' | 'year_end' | 'custom'>('monthly');
-  const [reportTitle, setReportTitle] = useState('LedgerFX — Monthly MT5 Performance Summary');
+  const [reportTitle, setReportTitle] = useState('CurrencyFied — Monthly MT5 Performance Summary');
   const [dateFrom, setDateFrom] = useState(() => monthBounds(todayIso(settings.displayTimeZone)).from);
   const [dateTo, setDateTo] = useState(() => monthBounds(todayIso(settings.displayTimeZone)).to);
   const [accountId, setAccountId] = useState('all');
@@ -55,17 +55,17 @@ export function ReportsView({
   const applyPreset = (next: 'monthly' | 'year_end' | 'custom') => {
     setPreset(next);
     if (next === 'monthly') {
-      setReportTitle('LedgerFX — Monthly MT5 Performance Summary');
+      setReportTitle('CurrencyFied — Monthly MT5 Performance Summary');
       const b = monthBounds(todayIso(settings.displayTimeZone));
       setDateFrom(b.from);
       setDateTo(b.to);
     } else if (next === 'year_end') {
       const b = yearBounds(todayIso(settings.displayTimeZone));
-      setReportTitle(`LedgerFX — ${b.from.slice(0, 4)} Annual Trading Audit`);
+      setReportTitle(`CurrencyFied — ${b.from.slice(0, 4)} Annual Trading Audit`);
       setDateFrom(b.from);
       setDateTo(b.to);
     } else {
-      setReportTitle('LedgerFX — Custom Trading Report');
+      setReportTitle('CurrencyFied — Custom Trading Report');
     }
   };
 
@@ -97,7 +97,7 @@ export function ReportsView({
         ? 'All Linked MT5 Accounts'
         : accounts.find((a) => a.id === accountId)?.friendlyName ?? 'MT5 Account';
     generatePdfSummaryReport(reportTrades, reportMetrics, settings, {
-      title: reportTitle.trim() || 'LedgerFX Performance Report',
+      title: reportTitle.trim() || 'CurrencyFied Performance Report',
       subtitle: `${accName} · Period ${dateFrom || 'Earliest'} to ${dateTo || 'Present'}`,
       includeMetrics,
       includeFormulas,
@@ -307,7 +307,7 @@ export function ReportsView({
             {filteredTrades.length !== allClosedTrades.length && (
               <button
                 type="button"
-                onClick={() => downloadTradesCsv(filteredTrades, settings, 'ledgerfx-filtered-trades.csv')}
+                onClick={() => downloadTradesCsv(filteredTrades, settings, 'currencyfied-filtered-trades.csv')}
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 hover:bg-slate-50 dark:hover:bg-slate-800"
               >
                 Filtered ({filteredTrades.length})

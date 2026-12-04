@@ -36,7 +36,7 @@ async function signUp(page, email, name) {
 
 async function openAccounts(page) {
   await page.goto(BASE + '/#/accounts');
-  await page.getByRole('button', { name: 'Connect MT5 account' }).first().waitFor();
+  await page.getByRole('button', { name: 'Add account' }).first().waitFor();
 }
 
 const browser = await chromium.launch();
@@ -57,7 +57,7 @@ try {
     check(code.length >= 12, `${label}: recovery code shown on sign-up`);
 
     await openAccounts(page);
-    await page.getByRole('button', { name: 'Connect MT5 account' }).first().click();
+    await page.getByRole('button', { name: 'Add account' }).first().click();
     await page.getByLabel('MT5 login number').fill(label === 'desktop' ? '88000111' : '88000222');
     await page.locator('#mt5-server').fill('FundingPips');
     await page.getByTestId('server-guidance').waitFor();
@@ -100,7 +100,8 @@ try {
     // sign out and in again
     await ctx.clearCookies();
     await page.goto(BASE);
-    check(await page.getByRole('heading', { name: 'Sign in to LedgerFX' }).isVisible(), `${label}: signed out after cookie cleared`);
+    await page.getByRole('heading', { name: 'Sign in to CurrencyFied' }).waitFor({ timeout: 10000 }).catch(() => undefined);
+    check(await page.getByRole('heading', { name: 'Sign in to CurrencyFied' }).isVisible(), `${label}: signed out after cookie cleared`);
     await ctx.close();
   }
 

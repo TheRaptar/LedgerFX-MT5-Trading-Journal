@@ -148,6 +148,19 @@ export function getDrawings(db: SyncDb, symbol: string): unknown[] {
   }
 }
 
+/** Which instruments have saved drawings, so users can find their earlier analysis later. */
+export function drawingSummary(db: SyncDb): Array<{ symbol: string; count: number; updatedAt: string }> {
+  const rows = db.prepare('SELECT symbol, payload, updated_at FROM chart_drawings ORDER BY updated_at DESC').all() as Array<{ symbol: string; payload: string; updated_at: string }>;
+  const out: Array<{ symbol: string; count: number; updatedAt: string }> = [];
+  for (const r of rows) {
+    try {
+      const v = JSON.parse(r.payload);
+      if (Array.isArray(v) && v.length) out.push({ symbol: r.symbol, count: v.length, updatedAt: r.updated_at });
+    } catch { /* skip unreadable row */ }
+  }
+  return out;
+}
+
 export function putDrawings(db: SyncDb, symbol: string, drawings: unknown): { ok: true } | { ok: false; status: number; error: string } {
   if (!SYMBOL_RE.test(symbol)) return { ok: false, status: 400, error: 'Invalid symbol.' };
   if (!Array.isArray(drawings) || drawings.length > MAX_DRAWINGS) return { ok: false, status: 400, error: `Up to ${MAX_DRAWINGS} drawings per instrument.` };

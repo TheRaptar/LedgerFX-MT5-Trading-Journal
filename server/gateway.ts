@@ -22,7 +22,7 @@ export interface GatewayHost {
   registry(op: RegistryOpName, ...args: any[]): Promise<any>;
   user(storeName: string, op: UserOpName, ...args: any[]): Promise<any>;
   /** Best effort: ask the sync worker to run now (e.g. GitHub workflow_dispatch). */
-  wakeWorker?(): Promise<void>;
+  wakeWorker?(): Promise<unknown>;
   /** Store that holds the original single-owner journal (also where old collector URLs without a store keep pointing). */
   legacyStoreName: string | null;
   /** True while that journal has not yet been claimed by a user account. */

@@ -295,14 +295,14 @@ export function processIngest(
     return {
       ok: false,
       status: 400,
-      error: 'accountInfo.login is required so LedgerFX can verify the data belongs to this linked account.',
+      error: 'accountInfo.login is required so CurrencyFied can verify the data belongs to this linked account.',
     };
   }
   if (String(info.login).trim() !== account.account_login.trim()) {
     return {
       ok: false,
       status: 409,
-      error: `Account mismatch: collector is logged into #${String(info.login)} but this LedgerFX account is #${account.account_login}. Nothing was imported.`,
+      error: `Account mismatch: collector is logged into #${String(info.login)} but this CurrencyFied account is #${account.account_login}. Nothing was imported.`,
     };
   }
   if (typeof info.server === 'string' && info.server.trim() && norm(info.server) !== norm(account.broker_server)) {

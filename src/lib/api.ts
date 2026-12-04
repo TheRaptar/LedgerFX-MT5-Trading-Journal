@@ -53,7 +53,22 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
     throw error;
   }
 
+  if (typeof data?.wake === 'string') publishWake(data.wake as WakeStatus);
   return data as T;
+}
+
+/** Result of asking the sync worker to start right away (see server/wake.ts). */
+export type WakeStatus = 'dispatched' | 'throttled' | 'daily_limit' | 'not_configured' | 'failed';
+let lastWake: { status: WakeStatus; at: number } | null = null;
+const wakeListeners = new Set<() => void>();
+function publishWake(status: WakeStatus) {
+  lastWake = { status, at: Date.now() };
+  wakeListeners.forEach((l) => l());
+}
+export function getLastWake() { return lastWake; }
+export function subscribeWake(fn: () => void): () => void {
+  wakeListeners.add(fn);
+  return () => { wakeListeners.delete(fn); };
 }
 
 export interface AuthStatusResponse {
@@ -101,6 +116,7 @@ export const api = {
       `/api/market/candles?accountId=${encodeURIComponent(q.accountId)}&symbol=${encodeURIComponent(q.symbol)}&tf=${q.tf}&from=${Math.floor(q.from)}&to=${Math.floor(q.to)}`,
     ),
   getChartDrawings: (symbol: string) => apiRequest<{ drawings: unknown[] }>(`/api/chart/drawings?symbol=${encodeURIComponent(symbol)}`),
+  getChartDrawingSummary: () => apiRequest<{ summary: Array<{ symbol: string; count: number; updatedAt: string }> }>('/api/chart/drawings'),
   saveChartDrawings: (symbol: string, drawings: unknown[]) =>
     apiRequest<{ ok: boolean }>('/api/chart/drawings', { method: 'PUT', body: JSON.stringify({ symbol, drawings }) }),
 

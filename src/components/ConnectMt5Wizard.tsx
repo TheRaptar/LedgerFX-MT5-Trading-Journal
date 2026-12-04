@@ -6,6 +6,8 @@ import { detectServer, searchServers } from '../shared/mt5Servers.ts';
 interface Props {
   masterConsent?: { version: string; text: string };
   onClose: () => void;
+  /** Opens the CSV / collector form for accounts that cannot use managed sync. */
+  onUseManual?: () => void;
   onConnected: (payload: unknown, accountId: string) => void;
 }
 
@@ -13,7 +15,7 @@ const field =
   'w-full px-3 py-2 text-sm rounded-md border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-950 text-slate-900 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-600';
 const lbl = 'block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1';
 
-export function ConnectMt5Wizard({ masterConsent, onClose, onConnected }: Props) {
+export function ConnectMt5Wizard({ masterConsent, onClose, onConnected, onUseManual }: Props) {
   const [login, setLogin] = useState('');
   const [server, setServer] = useState('');
   const [name, setName] = useState('');
@@ -69,7 +71,7 @@ export function ConnectMt5Wizard({ masterConsent, onClose, onConnected }: Props)
         <div>
           <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">Connect an MT5 account</h2>
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-xl leading-relaxed">
-            LedgerFX logs in for you, reads your trade history and keeps it up to date. It only reads: it never places, changes or closes trades.
+            CurrencyFied logs in for you, reads your trade history and keeps it up to date. It only reads: it never places, changes or closes trades.
           </p>
         </div>
         <button type="button" onClick={onClose} aria-label="Close" className="p-1.5 rounded-md text-slate-500 hover:bg-slate-100 dark:hover:bg-slate-800">
@@ -138,10 +140,10 @@ export function ConnectMt5Wizard({ masterConsent, onClose, onConnected }: Props)
 
       {isMaster && (
         <div className="rounded-md border border-amber-300 dark:border-amber-800 bg-amber-50 dark:bg-amber-950/30 px-3 py-3 space-y-2 text-xs text-amber-900 dark:text-amber-200" data-testid="master-consent">
-          <p className="leading-relaxed">{masterConsent?.text ?? 'A Master password can place trades. LedgerFX only reads history, but whoever holds this password could trade the account.'}</p>
+          <p className="leading-relaxed">{masterConsent?.text ?? 'A Master password can place trades. CurrencyFied only reads history, but whoever holds this password could trade the account.'}</p>
           <label className="flex items-start gap-2">
             <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} className="mt-0.5" />
-            <span>I understand, and I allow LedgerFX to store this Master password encrypted to keep syncing. Without this box LedgerFX uses it once and deletes it.</span>
+            <span>I understand, and I allow CurrencyFied to store this Master password encrypted to keep syncing. Without this box CurrencyFied uses it once and deletes it.</span>
           </label>
         </div>
       )}
@@ -169,6 +171,9 @@ export function ConnectMt5Wizard({ masterConsent, onClose, onConnected }: Props)
         <p className="flex items-center gap-1.5 text-xs text-slate-500 dark:text-slate-400">
           <ShieldCheck className="w-4 h-4" aria-hidden="true" />
           Encrypted before it is stored. You can disconnect and delete it at any time.
+          {onUseManual && (
+            <button type="button" onClick={onUseManual} className="ml-2 underline text-blue-700 dark:text-blue-300">Use CSV or the collector instead</button>
+          )}
         </p>
         <div className="flex gap-2">
           <button type="button" onClick={onClose} className="px-3.5 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-200">Cancel</button>
