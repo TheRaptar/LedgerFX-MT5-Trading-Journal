@@ -250,6 +250,13 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     const b = (await bob.call('GET', '/api/bootstrap')).json;
     assert.equal(a.syncState, 'failed'); assert.equal(a.syncErrorCode, 'invalid_credentials'); assert.match(a.syncNotice, /refused|rejected/i);
     assert.equal(b.accounts[0].syncState, 'connected'); assert.equal(b.deals.length, 2);
+    // the account card keeps what the run imported ("N new deals"), so an empty account is distinguishable from a broken one
+    assert.match(b.accounts[0].syncNotice, /^Connected\..*Last import: .*2 new deals/);
+    // cheap change detector used by the open page: stable while nothing changes, different for another user, and no data leaks
+    const p1 = (await bob.call('GET', '/api/sync-pulse')).json.pulse;
+    assert.equal((await bob.call('GET', '/api/sync-pulse')).json.pulse, p1);
+    assert.notEqual((await alice.call('GET', '/api/sync-pulse')).json.pulse, p1);
+    assert.ok(!p1.includes('555111'));
     assert.equal((await alice.call('GET', '/api/bootstrap')).json.deals.length, 0); // Bob's trades never reach Alice
     assert.equal(registryOps.queueCount(node.registry, new Date(Date.now() + 86400000 * 2).toISOString()).total >= 2, true);
     // needs-user-action errors pause retries until the user reconnects

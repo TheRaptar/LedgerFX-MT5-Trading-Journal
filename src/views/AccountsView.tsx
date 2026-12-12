@@ -100,6 +100,7 @@ const CONNECTION_DESCRIPTIONS: Record<ConnectionChoice, string> = {
 
 function buildCollectorCommands(token: string, ingestUrl: string) {
   return {
+    live: `$env:LEDGERFX_INGEST_TOKEN = "${token}"\npython collect_mt5.py --watch 30 --confirm-investor-session --push-url "${ingestUrl}" --no-csv`,
     powershell: `$env:LEDGERFX_INGEST_TOKEN = "${token}"\npython collect_mt5.py --mode full --push-url "${ingestUrl}" --no-csv`,
     cmd: `set LEDGERFX_INGEST_TOKEN=${token}\npython collect_mt5.py --mode full --push-url "${ingestUrl}" --no-csv`,
   };
@@ -636,7 +637,7 @@ export function AccountsView({
                   </div>
 
                   <div className="flex flex-wrap items-center gap-2">
-                    {acc.connectionType === 'collector' && (
+                    {(acc.connectionType === 'collector' || acc.connectionType === 'managed') && (
                       <button
                         type="button"
                         disabled={collectorBusyId === acc.id}
@@ -646,9 +647,11 @@ export function AccountsView({
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         {collectorBusyId === acc.id
                           ? 'Generating...'
-                          : acc.hasIngestToken
-                            ? 'Rotate Collector Token'
-                            : 'Generate Collector Token'}
+                          : acc.connectionType === 'managed'
+                            ? 'Live sync on my PC'
+                            : acc.hasIngestToken
+                              ? 'Rotate Collector Token'
+                              : 'Generate Collector Token'}
                       </button>
                     )}
                     {acc.connectionType !== 'collector' && acc.connectionType !== 'csv_import' && acc.connectionType !== 'managed' && (
@@ -779,13 +782,14 @@ export function AccountsView({
                     <ol className="list-decimal pl-5 space-y-1 text-slate-700 dark:text-slate-300">
                       <li>On Windows, open MetaTrader 5 and sign in to this account with the Investor (read-only) password.</li>
                       <li>Open a terminal in the <span className="font-mono">mt5-collector</span> folder (Python 3.10+ and <span className="font-mono">pip install MetaTrader5</span>).</li>
-                      <li>Paste one of the commands below. Re-run it any time to pull new history — duplicates are never created.</li>
+                      <li>For near-real-time updates paste the <strong>Live mode</strong> command: new and closed trades reach CurrencyFied within about a minute while MT5 and this window stay open. A one-off sync is below if you only need a refresh. Duplicates are never created.</li>
+                      <li>To start live mode automatically at sign-in, run <span className="font-mono">install_auto_sync.ps1 -Live</span> instead.</li>
                     </ol>
                     {(() => {
                       const cmds = buildCollectorCommands(collectorInfo.token, collectorInfo.ingestUrl);
                       return (
                         <div className="space-y-2">
-                          {([['powershell', 'PowerShell', cmds.powershell], ['cmd', 'Command Prompt', cmds.cmd]] as const).map(
+                          {([['live', 'Live mode (checks every 30 seconds, keep the window open)', cmds.live], ['powershell', 'One-off sync (PowerShell)', cmds.powershell], ['cmd', 'One-off sync (Command Prompt)', cmds.cmd]] as const).map(
                             ([key, label, text]) => (
                               <div key={key}>
                                 <div className="flex items-center justify-between mb-1">

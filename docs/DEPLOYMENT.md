@@ -44,6 +44,21 @@ Repository Settings, Secrets and variables, Actions:
 - Variable `MT5_SYNC_ENABLED` = `true` to turn on the hourly schedule. You can always run the workflow by hand.
 - Remove the old per-account `MT5_LOGIN`, `MT5_PASSWORD`, `MT5_SERVER` secrets. They are no longer used.
 
+#### Which GitHub secrets are actually needed
+| Secret | Needed? | Used by |
+| --- | --- | --- |
+| `CLOUDFLARE_API_TOKEN` | Yes | Deploy workflow (publishes the site) |
+| `OWNER_PASSCODE` | Yes, while the deploy workflow lists it | Deploy workflow passes it to the Worker; only used to claim the original single-owner journal |
+| `LEDGERFX_URL` | Yes | MT5 Managed Sync workflow (where to claim due accounts) |
+| `WORKER_TOKEN` | Yes | MT5 Managed Sync workflow (same value as the Worker secret) |
+| `MT5_LOGIN`, `MT5_SERVER`, `MT5_INVESTOR_PASSWORD` | **No, remove** | Old single-account sync. No workflow reads them. Each user's MT5 password is stored encrypted by the app, never in GitHub |
+| `LEDGERFX_INGEST_TOKEN`, `LEDGERFX_INGEST_URL` | **No, remove** | Old collector-in-Actions setup. The collector reads its token from the user's own PC |
+
+Keeping unused passwords in GitHub only adds risk (anyone with write access to the repository can read secrets through a workflow), so delete the "No" rows.
+
+#### Near-real-time sync
+The cloud runner is a free GitHub Windows machine that installs MetaTrader 5 on every run (about 3 to 5 minutes), so it can only run on a schedule or when someone presses Sync now. For trades to appear within about a minute of being opened or closed, the account owner runs the collector in **live mode** on a Windows PC that has MT5 open: `python collect_mt5.py --watch 30 --push-url <url> --no-csv`, or `install_auto_sync.ps1 -Live` to start it at sign-in. The Accounts page generates the URL and token (button "Live sync on my PC"). The open website notices new data within about 15 seconds.
+
 ### 2.4 Oracle Cloud (reason: only you can create resources in your tenancy)
 In the Oracle console, using your own login in your own browser:
 1. **Object Storage, Create bucket**: name `ledgerfx-backups`, Standard tier. Note your *Namespace* (shown on the bucket page).

@@ -151,3 +151,10 @@ By default the collector refuses any session that can trade. If your broker or p
 The collector never places or modifies orders (a unit test fails if order-sending code is ever added), but the credential
 itself can trade, so keep it only in encrypted secrets, prefer demo/challenge accounts, and rotate it if exposed.
 Set repository variable `MT5_SYNC_ENABLED=true` to turn on the 3-hourly scheduled sync.
+
+
+## Live mode (near-real-time)
+
+`python collect_mt5.py --watch 30 --confirm-investor-session --push-url "<ingest url>" --no-csv`
+
+Keeps running and checks MT5 every 30 seconds (minimum 15), pushing only new deals and the current open positions with the same revocable ingest token. Chart candles refresh about every 10 minutes. A failed cycle (MT5 closed, no internet) is retried with a growing delay up to 5 minutes and never stops the loop; press Ctrl+C to stop. To start it automatically at sign-in: `powershell -ExecutionPolicy Bypass -File .\install_auto_sync.ps1 -Live` (remove with `uninstall_auto_sync.ps1`). MT5 must stay open and signed in with the Investor password on that PC. The collector never trades: sessions that could trade are refused.

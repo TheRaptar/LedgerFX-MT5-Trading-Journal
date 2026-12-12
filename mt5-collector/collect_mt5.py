@@ -20,8 +20,11 @@ Safeguards:
 from __future__ import annotations
 
 import argparse
+import io
 import os
 import sys
+import time
+from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Callable, Optional, Sequence
@@ -287,7 +290,7 @@ def run_collection(
                     build_open_position_rows(open_positions),
                 )
                 # Best-effort, read-only historical candles for the chart. Never allowed to fail a trade sync.
-                if os.environ.get("LEDGERFX_CANDLES", "1").strip() != "0":
+                if os.environ.get("LEDGERFX_CANDLES", "1").strip() != "0" and not config.skip_candles:
                     try:
                         be = client._load_backend()
                         cs = collect_and_push_candles(
@@ -416,6 +419,70 @@ def run_collection(
         return 1
 
 
+MIN_WATCH_SECONDS = 15
+MAX_WATCH_BACKOFF_SECONDS = 300
+
+
+def watch_collection(
+    config: CollectorConfig,
+    interval_seconds: int,
+    *,
+    run: Callable[..., int] = None,  # type: ignore[assignment]
+    sleep: Callable[[float], None] = time.sleep,
+    clock: Callable[[], datetime] = lambda: datetime.now(timezone.utc),
+    max_cycles: Optional[int] = None,
+    out=None,
+) -> int:
+    """Live mode: repeat the read-only incremental collection every ``interval_seconds``.
+
+    Each cycle only fetches deals newer than the checkpoint (plus the small overlap window, duplicate-safe) and
+    pushes them with the same revocable ingest token, so a trade shows up in the journal within about one interval
+    of being opened or closed. A failing cycle (terminal closed, network down) is retried with a growing delay,
+    capped at five minutes, and never stops the loop. Returns 0 when stopped by Ctrl+C or ``max_cycles``.
+    """
+    run = run or run_collection
+    out = out or sys.stdout
+    interval = max(MIN_WATCH_SECONDS, int(interval_seconds))
+    failures = 0
+    cycles = 0
+    print(f"CurrencyFied live sync started: checking MetaTrader 5 every {interval}s. Press Ctrl+C to stop.", file=out)
+    try:
+        while max_cycles is None or cycles < max_cycles:
+            buf = io.StringIO()
+            try:
+                # Candles are bulky: refresh them on the first cycle and then about every 10 minutes.
+                every = max(1, 600 // interval)
+                cycle_config = replace(config, skip_candles=(cycles % every != 0)) if hasattr(config, "skip_candles") else config
+                code = run(cycle_config, output_stream=buf)
+            except Exception as exc:  # the loop must survive anything a single cycle throws
+                code = 1
+                buf.write(f"{exc.__class__.__name__}: {exc}")
+            cycles += 1
+            stamp = clock().strftime("%H:%M:%S")
+            if code == 0:
+                if failures:
+                    print(f"[{stamp}] connection restored.", file=out)
+                failures = 0
+                text = buf.getvalue()
+                new = [ln.strip() for ln in text.splitlines() if "new deals" in ln.lower() or "pushed" in ln.lower()]
+                print(f"[{stamp}] checked" + (f" - {new[-1]}" if new else ""), file=out, flush=True)
+                delay = interval
+            elif code == 2:
+                print(f"[{stamp}] stopped: this MT5 session can trade, but only an Investor (read-only) login is approved.", file=out)
+                return 2
+            else:
+                failures += 1
+                delay = min(MAX_WATCH_BACKOFF_SECONDS, interval * (2 ** min(failures, 4)))
+                reason = [ln.strip() for ln in buf.getvalue().splitlines() if "error" in ln.lower()]
+                print(f"[{stamp}] could not sync ({reason[-1] if reason else 'see above'}); retrying in {delay}s.", file=out, flush=True)
+            if max_cycles is not None and cycles >= max_cycles:
+                break
+            sleep(delay)
+    except KeyboardInterrupt:
+        print("Live sync stopped.", file=out)
+    return 0
+
+
 def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="collect_mt5.py",
@@ -514,6 +581,13 @@ def build_arg_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
+        "--watch",
+        type=int,
+        default=0,
+        metavar="SECONDS",
+        help=f"Live mode: keep running and push new trades every SECONDS (minimum {MIN_WATCH_SECONDS}). Needs --push-url; always incremental.",
+    )
+    parser.add_argument(
         "--generate-sample",
         action="store_true",
         help="Generate synthetic sample CSVs into sample_output/ without connecting to MetaTrader 5.",
@@ -549,6 +623,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         token_file=args.token_file,
         no_csv=args.no_csv,
     )
+    if args.watch:
+        if not args.push_url:
+            parser.error("--watch needs --push-url (live mode pushes to CurrencyFied).")
+        config = replace(config, mode="incremental", lookback_days=min(config.lookback_days, 2))
+        return watch_collection(config, args.watch)
     return run_collection(config)
 
 
