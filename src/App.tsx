@@ -227,14 +227,31 @@ export default function App() {
     data?.accounts.some((a) => a.connectionType === 'managed' && (a.syncState === 'verifying' || a.syncState === 'syncing')),
   );
 
-  // Collector pushes arrive on the server while the page is open: pick them up quietly every 2 minutes.
+  // New trades pushed by a live collector (or a finished cloud sync) while the page is open: a tiny "pulse" request every
+  // 15s tells us whether anything changed, and only then is the journal reloaded. Pending cloud syncs reload every 5s.
+  const pulseRef = useRef<string | null>(null);
   useEffect(() => {
     if (!isUnlocked) return;
-    const id = window.setInterval(() => {
-      if (document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
-      api.bootstrap().then(setData).catch(() => undefined);
-    }, hasPendingManagedSync ? 5_000 : 120_000);
-    return () => window.clearInterval(id);
+    let stopped = false;
+    const tick = async () => {
+      if (stopped || document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
+      try {
+        if (hasPendingManagedSync) {
+          setData(await api.bootstrap());
+          return;
+        }
+        const { pulse } = await api.syncPulse();
+        const changed = pulseRef.current !== null && pulseRef.current !== pulse;
+        pulseRef.current = pulse;
+        if (changed) setData(await api.bootstrap());
+      } catch {
+        /* offline or signed out: the next tick tries again */
+      }
+    };
+    const id = window.setInterval(tick, hasPendingManagedSync ? 5_000 : 15_000);
+    const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { stopped = true; window.clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
   }, [isUnlocked, syncingAll, syncingAccountId, hasPendingManagedSync]);
 
   // Reconstruct all closed trades from raw MT5 deals grouped by Position ID

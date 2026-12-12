@@ -68,6 +68,8 @@ class CollectorConfig:
     token_env: str = "LEDGERFX_INGEST_TOKEN"
     token_file: Optional[Path] = None
     no_csv: bool = False
+    # Live mode refreshes chart candles only every few minutes; deals and open positions are pushed every cycle.
+    skip_candles: bool = False
     # "investor_only" (default): refuse any session where trading is enabled.
     # "allow_trading_session": for prop firms / brokers that give no Investor password. The collector
     # still contains no order-sending code, but the credential in the terminal CAN trade: opt-in only.

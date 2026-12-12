@@ -275,7 +275,11 @@ export const userOps = {
       ).run(
         once ? 'idle' : 'connected', now.toISOString(),
         once ? null : nextSlot(now, interval).toISOString(),
-        once ? 'Imported once. The password was deleted and will not be used again.' : 'Connected. CurrencyFied syncs this account automatically.',
+        // Keep what this run imported so the account card can say "0 new deals" vs "12 new deals" instead of hiding it.
+        (() => {
+          const imported = typeof acc.sync_notice === 'string' && acc.sync_notice.startsWith('Collector sync:') ? ` Last import: ${acc.sync_notice.replace(/^Collector sync:\s*/, '')}` : '';
+          return once ? `Imported once. The password was deleted and will not be used again.${imported}` : `Connected. CurrencyFied syncs this account automatically.${imported}`;
+        })(),
         report.accountId,
       );
       if (once) appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'One-time import finished; password deleted.');

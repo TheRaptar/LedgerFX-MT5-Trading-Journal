@@ -158,6 +158,13 @@ try {
     await page.getByRole('button', { name: 'Add account' }).click();
     check(await page.getByRole('button', { name: 'Use CSV or the collector instead' }).isVisible(), `${label}: CSV/collector option lives inside the same flow`);
 
+    // live (near-real-time) sync is offered for the cloud-synced account too, with its own command
+    await page.getByRole('button', { name: 'Add account' }).click(); // close the connect panel again
+    await page.getByRole('button', { name: 'Live sync on my PC' }).click();
+    await page.getByText('Live mode (checks every 30 seconds').first().waitFor({ timeout: 8000 });
+    check(await page.getByText('--watch 30').first().isVisible(), `${label}: live-sync command with --watch is shown`);
+    check(await page.getByText('Last import:').count() >= 1, `${label}: account card shows what the last sync imported`);
+
     check(errors.length === 0, `${label}: no console or page errors${errors.length ? ' -> ' + errors.slice(0, 3).join(' | ') : ''}`);
     await ctx.close();
   }

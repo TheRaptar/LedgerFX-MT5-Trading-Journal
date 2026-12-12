@@ -295,6 +295,20 @@ export function registerRoutes(app: AppLike): void {
     res.json(payload);
   });
 
+  // Tiny change detector so the open page can notice new trades within seconds without re-downloading the whole journal.
+  app.get('/api/sync-pulse', requireAuth, (_req: Request, res: Response) => {
+    // Changes when a deal, an open position or the sync state changes; NOT on every push, so a quiet live collector causes no reloads.
+    const rows = getDb()
+      .prepare(
+        `SELECT a.id AS id, COALESCE(a.sync_state, '') AS st, COALESCE(a.highest_deal_ticket, 0) AS h, ROUND(COALESCE(a.balance, 0), 2) AS b,
+                (SELECT COUNT(*) FROM mt5_open_positions p WHERE p.account_id = a.id) AS oc,
+                (SELECT COALESCE(SUM(p.ticket), 0) FROM mt5_open_positions p WHERE p.account_id = a.id) AS ot
+         FROM mt5_accounts a ORDER BY a.id`,
+      )
+      .all() as Array<{ id: string; st: string; h: number; b: number; oc: number; ot: number }>;
+    res.json({ pulse: rows.map((r) => `${r.id}|${r.st}|${r.h}|${r.b}|${r.oc}|${r.ot}`).join(';') });
+  });
+
   // Link a new MT5 account (read-only investor credentials encrypted at rest)
   app.post('/api/accounts', requireAuth, async (req: Request, res: Response) => {
     const db = getDb();

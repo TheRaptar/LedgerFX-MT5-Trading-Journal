@@ -178,6 +178,7 @@ export const api = {
     }),
 
   bootstrap: () => apiRequest<BootstrapPayload>('/api/bootstrap'),
+  syncPulse: () => apiRequest<{ pulse: string }>('/api/sync-pulse'),
 
   linkAccount: (body: {
     friendlyName: string;
