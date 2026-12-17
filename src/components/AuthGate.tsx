@@ -151,8 +151,8 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
 type Mode = 'signin' | 'create' | 'recover';
 
 const inputCls =
-  'w-full px-3.5 py-3 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-950/70 text-slate-900 dark:text-slate-100';
-const labelCls = 'block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5';
+  'w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3.5 text-[15px] leading-6 text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:placeholder:text-slate-500';
+const labelCls = 'mb-2 block text-sm font-medium text-slate-800 dark:text-slate-200';
 
 function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const { label, hint, id, ...rest } = props;
@@ -256,11 +256,11 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
     }
   }
 
-  const title = mode === 'signin' ? 'Sign in to CurrencyFied' : mode === 'create' ? 'Create your account' : 'Reset your password';
+  const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account' : 'Reset your password';
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
 
   return (
-    <AuthShell>
+    <AuthShell immersive={mode === 'signin'}>
       <div>
 
         {newCode ? (
@@ -276,7 +276,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 ? 'Track every MT5 account in one private journal. Your data and broker logins are kept separate from every other user.'
                 : mode === 'recover'
                   ? 'Enter the recovery code you saved when you created your account.'
-                  : 'Your accounts, trades and journal are private to you.'}
+                  : 'Track your trades. Refine your edge.'}
             </p>
             <form onSubmit={submit} className="space-y-4">
               {mode === 'create' && (
@@ -347,7 +347,11 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
             </div>
             <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
-              <p className="leading-relaxed">CurrencyFied only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.</p>
+              <p className="leading-relaxed">
+                {mode === 'signin'
+                  ? 'Your data stays private. Your trades stay in your control.'
+                  : 'CurrencyFied only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.'}
+              </p>
             </div>
           </>
         )}

@@ -1,75 +1,148 @@
-import React, { Suspense, lazy } from 'react';
+import React from 'react';
 import { m } from 'motion/react';
 import { BrandMark } from './BrandMark.tsx';
-import { Particles } from './Particles.tsx';
 import { useLite } from './useLite.ts';
 
-const CandleScene = lazy(() => import('./CandleScene.tsx').then((m) => ({ default: m.CandleScene })));
+const HIGHLIGHTS = [
+  ['Read-only sync', 'Your journal never places or changes trades.'],
+  ['Private by account', 'Your history and notes stay in your account.'],
+  ['Review in context', 'Understand the decisions behind each position.'],
+] as const;
 
-const POINTS = [
-  ['Read-only by design', 'CurrencyFied only reads MT5 history. It can never place or change a trade.'],
-  ['Private to you', 'Every user, account and journal entry is isolated from everyone else.'],
-  ['Built for review', 'Position-level journaling, analytics and reports from your real deals.'],
-];
-
-/** Split sign-in layout: a 3D candlestick brand panel beside the form. The panel is decorative only. */
-export function AuthShell({ children }: { children: React.ReactNode }) {
+function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   const lite = useLite();
+
   return (
-    <div className="min-h-screen grid lg:grid-cols-[1.1fr_1fr]">
-      <aside className="relative hidden lg:flex flex-col justify-between overflow-hidden p-12 bg-gradient-to-br from-slate-950 via-blue-950 to-slate-900 text-white">
-        <div aria-hidden="true" className="absolute -top-40 -left-24 w-[34rem] h-[34rem] rounded-full bg-blue-500/25 blur-3xl" />
-        <div aria-hidden="true" className="absolute bottom-[-12rem] right-[-6rem] w-[32rem] h-[32rem] rounded-full bg-aqua-500/20 blur-3xl" />
-        <Particles />
-        <div className="relative flex items-center gap-3">
-          <BrandMark size={38} />
+    <div className="min-h-screen bg-slate-50 dark:bg-slate-950 lg:grid lg:grid-cols-[minmax(0,1.02fr)_minmax(31rem,0.98fr)]">
+      <aside className="relative hidden min-h-screen flex-col justify-between overflow-hidden bg-slate-950 px-10 py-10 text-slate-50 lg:flex xl:px-16 xl:py-12">
+        <div className="relative z-10 flex items-center gap-3">
+          <BrandMark size={42} />
           <span className="font-display text-2xl font-semibold tracking-tight">
-            Currency<span className="lfx-gradient-text">Fied</span>
+            Currency<span className="text-orchid-300">fied</span>
           </span>
         </div>
 
-        <div className="relative h-72 -mx-6" aria-hidden="true">
-          {!lite && (
-            <Suspense fallback={null}>
-              <CandleScene className="absolute inset-0" />
-            </Suspense>
-          )}
+        <div className="relative z-10 max-w-xl py-10">
+          <p className="mb-6 text-xs font-semibold uppercase tracking-[0.2em] text-orchid-300">
+            Your private MT5 journal
+          </p>
+          <img
+            src="/currencyfied-logo.png"
+            alt=""
+            aria-hidden="true"
+            className="mb-8 h-40 w-40 object-contain drop-shadow-2xl xl:h-48 xl:w-48"
+            draggable={false}
+          />
+          <h2 className="font-display max-w-lg text-4xl font-semibold leading-[1.08] tracking-tight text-balance xl:text-5xl">
+            Trade with a plan. Review with clarity.
+          </h2>
+          <p className="mt-5 max-w-md text-base leading-relaxed text-slate-300">
+            A calm, private place to understand your MT5 history and build better trading habits.
+          </p>
         </div>
 
-        <div className="relative max-w-md">
-          <h2 className="font-display text-3xl font-semibold leading-tight text-balance">A calm, precise journal for every MT5 account you trade.</h2>
-          <ul className="mt-6 space-y-3.5">
-            {POINTS.map(([t, d]) => (
-              <li key={t} className="flex gap-3 text-sm">
-                <span aria-hidden="true" className="mt-1.5 w-1.5 h-1.5 rounded-full bg-aqua-400 shrink-0" />
-                <span>
-                  <span className="font-semibold text-white">{t}.</span> <span className="text-slate-300">{d}</span>
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
+        <ul className="relative z-10 grid gap-5 border-t border-slate-800 pt-6 sm:grid-cols-3 sm:gap-4">
+          {HIGHLIGHTS.map(([title, description]) => (
+            <li key={title} className="max-w-xs">
+              <span aria-hidden="true" className="mb-3 block h-1 w-8 rounded-full bg-orchid-300" />
+              <h3 className="text-sm font-semibold text-slate-100">{title}</h3>
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-400">{description}</p>
+            </li>
+          ))}
+        </ul>
       </aside>
 
-      <main className="relative flex items-center justify-center p-4 sm:p-8">
-        <div className="w-full max-w-md">
-          <div className="lg:hidden flex items-center gap-2.5 mb-6">
-            <BrandMark size={34} />
-            <span className="font-display text-xl font-semibold">
-              Currency<span className="lfx-gradient-text">Fied</span>
+      <main className="flex min-h-screen items-center justify-center px-4 py-8 sm:px-8 lg:px-12 xl:px-16">
+        <div className="w-full max-w-lg">
+          <div className="mb-8 flex items-center gap-3 lg:hidden">
+            <BrandMark size={38} />
+            <span className="font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
+              Currency<span className="text-orchid-500">fied</span>
             </span>
           </div>
+
+          <p className="mb-4 hidden text-xs font-semibold uppercase tracking-[0.18em] text-slate-500 dark:text-slate-400 lg:block">
+            MT5 journal <span className="mx-2 text-orchid-500" aria-hidden="true">/</span> Private account access
+          </p>
           <m.div
-            initial={lite ? false : { opacity: 0, y: 18, rotateX: 6 }}
-            animate={{ opacity: 1, y: 0, rotateX: 0 }}
-            transition={{ duration: 0.6, ease: [0.22, 1, 0.36, 1] }}
-            style={{ transformPerspective: 900 }}
-            className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-3xl p-6 sm:p-8"
+            initial={lite ? false : { opacity: 0, y: 14 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, ease: [0.22, 1, 0.36, 1] }}
+            className="rounded-3xl border border-slate-200 bg-white p-6 shadow-xl shadow-slate-900/5 dark:border-slate-800 dark:bg-slate-900 sm:p-10"
           >
             {children}
           </m.div>
+          <p className="mt-6 text-center text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+            Private access to your trading journal
+          </p>
         </div>
       </main>
     </div>
   );
+}
+
+function PremiumSignInShell({ children }: { children: React.ReactNode }) {
+  const lite = useLite();
+
+  function makePillTransparent(event: React.SyntheticEvent<HTMLIFrameElement>) {
+    const frameDocument = event.currentTarget.contentDocument;
+    if (!frameDocument) return;
+    frameDocument.documentElement.style.background = 'transparent';
+    if (frameDocument.body) frameDocument.body.style.background = 'transparent';
+  }
+
+  return (
+    <main className="auth-premium">
+      <div className="auth-premium-layout">
+        <header className="auth-premium-brand">
+          <span className="auth-premium-mark" aria-hidden="true">
+            <iframe
+              className="pointer-events-none h-11 w-11 shrink-0 border-0 bg-transparent"
+              src="/currencyfied-mini-pill.html"
+              title="Animated CurrencyFied 3D pill logo"
+              width={44}
+              height={44}
+              tabIndex={-1}
+              loading="eager"
+              onLoad={makePillTransparent}
+            />
+          </span>
+          <span className="auth-premium-wordmark">
+            <span className="auth-premium-brand-name">Currency<span>fied</span></span>
+            <span className="auth-premium-caption">BUILT FOR THE EDGE.</span>
+          </span>
+        </header>
+
+        <div className="auth-premium-art">
+          <iframe
+            className="auth-premium-iframe"
+            src="/ledgerfx-3d-pill.html?embedded=1"
+            title="Interactive 3D LedgerFX currency pill. Drag to rotate it."
+            loading="eager"
+            onLoad={makePillTransparent}
+          />
+        </div>
+
+        <section className="auth-premium-content" aria-label="Sign in">
+          <p className="auth-premium-eyebrow font-mono">YOUR TRADING WORKSPACE</p>
+          <m.div
+            initial={lite ? false : { opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+            className="auth-premium-card"
+          >
+            {children}
+          </m.div>
+          <p className="auth-premium-footer">Discipline is the real edge.</p>
+        </section>
+      </div>
+    </main>
+  );
+}
+
+/** Reuses the original account layout outside of the sign-in view. */
+export function AuthShell({ children, immersive = false }: { children: React.ReactNode; immersive?: boolean }) {
+  return immersive
+    ? <PremiumSignInShell>{children}</PremiumSignInShell>
+    : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }
