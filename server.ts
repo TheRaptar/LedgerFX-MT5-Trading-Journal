@@ -1,5 +1,6 @@
 import 'dotenv/config';
 import express from 'express';
+import http from 'node:http';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createServer as createViteServer } from 'vite';
@@ -16,6 +17,7 @@ const PORT = Number(process.env.PORT) || 3000;
 
 async function startServer(): Promise<void> {
   const app = express();
+  const httpServer = http.createServer(app);
   app.disable('x-powered-by');
   app.use((req, res, next) => securityHeaders(req as never, res as never, next));
   app.use(express.json({ limit: '25mb' }));
@@ -41,11 +43,17 @@ async function startServer(): Promise<void> {
       res.sendFile(path.join(distDir, 'index.html'));
     });
   } else {
-    const vite = await createViteServer({ server: { middlewareMode: true }, appType: 'spa' });
+    // Attach the HMR WebSocket to the app's own HTTP server so it works through proxies
+    // that only forward the app port (Vite's default separate port 24678 is unreachable there).
+    const hmrDisabled = process.env.DISABLE_HMR === 'true';
+    const vite = await createViteServer({
+      server: { middlewareMode: true, hmr: hmrDisabled ? false : { server: httpServer } },
+      appType: 'spa',
+    });
     app.use(vite.middlewares);
   }
 
-  app.listen(PORT, '0.0.0.0', () => {
+  httpServer.listen(PORT, '0.0.0.0', () => {
     console.log(`LedgerFX MT5 Journal Portal running on http://0.0.0.0:${PORT}`);
   });
 }
