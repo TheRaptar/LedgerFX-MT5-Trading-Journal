@@ -95,7 +95,7 @@ function isValidServerZone(zone: string): boolean {
 
 export function securityHeaders(req: Request, res: Response, next: NextLike): void {
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  res.setHeader('X-Frame-Options', req.path === '/ledgerfx-3d-pill.html' ? 'SAMEORIGIN' : 'DENY');
+  res.setHeader('X-Frame-Options', ['/ledgerfx-3d-pill.html', '/currencyfied-mini-pill.html'].includes(req.path) ? 'SAMEORIGIN' : 'DENY');
   res.setHeader('Referrer-Policy', 'no-referrer');
   if (req.path.startsWith('/api/')) {
     res.setHeader('Cache-Control', 'no-store');
