@@ -4,10 +4,10 @@ import React from 'react';
 export function BrandMark({ size = 32 }: { size?: number }) {
   return (
     <img
-      src="/ledgerfx-logo.svg"
+      src="/currencyfied-logo.png"
       width={size}
       height={size}
-      alt="LedgerFX"
+      alt="CurrencyFied"
       className="shrink-0 object-contain"
       draggable={false}
     />
