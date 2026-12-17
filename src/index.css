@@ -409,11 +409,14 @@ main header.border-b, main > div > div.border-b:first-child {
   align-self: start;
   gap: 0.8rem;
 }
-
 .auth-premium-mark {
   display: grid;
   flex: none;
   place-items: center;
+}
+
+.auth-premium-mark iframe {
+  transform: scale(1.3);
 }
 
 .auth-premium-wordmark {

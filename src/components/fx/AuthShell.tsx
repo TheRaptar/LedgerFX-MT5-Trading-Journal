@@ -95,7 +95,18 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
     <main className="auth-premium">
       <div className="auth-premium-layout">
         <header className="auth-premium-brand">
-          <span className="auth-premium-mark" aria-hidden="true"><BrandMark size={44} /></span>
+          <span className="auth-premium-mark" aria-hidden="true">
+            <iframe
+              className="pointer-events-none h-11 w-11 shrink-0 border-0 bg-transparent"
+              src="/ledgerfx-3d-pill.html?mark=1&spin=1"
+              title="Animated CurrencyFied 3D pill logo"
+              width={44}
+              height={44}
+              tabIndex={-1}
+              loading="eager"
+              onLoad={makePillTransparent}
+            />
+          </span>
           <span className="auth-premium-wordmark">
             <span className="auth-premium-brand-name">Currency<span>fied</span></span>
             <span className="auth-premium-caption">Currencyfied trading journal</span>
