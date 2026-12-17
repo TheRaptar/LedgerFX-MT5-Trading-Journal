@@ -36,6 +36,7 @@ export default defineConfig(() => {
     server: {
       allowedHosts: [
         'connect-github-to-chat-ledgerfx-trading-jou-ca398646eb37f205.v0.build',
+        'sb-5lgve29juemg.vercel.run',
         'sb-72qrvpwv9glr.vercel.run',
       ],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
