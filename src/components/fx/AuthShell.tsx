@@ -109,7 +109,7 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
           </span>
           <span className="auth-premium-wordmark">
             <span className="auth-premium-brand-name">Currency<span>fied</span></span>
-            <span className="auth-premium-caption">Currencyfied trading journal</span>
+            <span className="auth-premium-caption">BUILT FOR THE EDGE.</span>
           </span>
         </header>
 
@@ -124,7 +124,7 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <section className="auth-premium-content" aria-label="Sign in">
-          <p className="auth-premium-eyebrow font-mono">Private account access</p>
+          <p className="auth-premium-eyebrow font-mono">YOUR TRADING WORKSPACE</p>
           <m.div
             initial={lite ? false : { opacity: 0, y: 16 }}
             animate={{ opacity: 1, y: 0 }}
@@ -133,7 +133,7 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
           >
             {children}
           </m.div>
-          <p className="auth-premium-footer">Private access to your trading journal</p>
+          <p className="auth-premium-footer">Discipline is the real edge.</p>
         </section>
       </div>
     </main>
