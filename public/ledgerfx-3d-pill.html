@@ -23,24 +23,24 @@ if(!gl){fallback.style.display='block';if(!compactLogo){failure.hidden=false;fai
 function start(){
 const vs=`
 attribute vec3 aPos;attribute vec3 aNormal;attribute float aFace;
-uniform vec3 uRot;uniform vec2 uAspect;uniform vec2 uFloat;
+uniform vec3 uRot;uniform vec2 uAspect;uniform vec2 uFloat;uniform float uScale;
 varying vec3 vObj;varying vec3 vNormal;varying vec3 vPosition;varying float vFace;
 vec3 rot(vec3 p){float cx=cos(uRot.x),sx=sin(uRot.x),cy=cos(uRot.y),sy=sin(uRot.y),cz=cos(uRot.z),sz=sin(uRot.z);
 p=vec3(p.x,p.y*cx-p.z*sx,p.y*sx+p.z*cx);p=vec3(p.x*cy+p.z*sy,p.y,-p.x*sy+p.z*cy);return vec3(p.x*cz-p.y*sz,p.x*sz+p.y*cz,p.z);}
-void main(){vObj=aPos;vNormal=rot(aNormal);vFace=aFace;vec3 p=rot(aPos);p.xy+=uFloat;vPosition=p;float d=4.6-p.z;gl_Position=vec4(p.xy*2.92*uAspect,(d-4.6)*.75,d);}
+void main(){vObj=aPos;vNormal=rot(aNormal);vFace=aFace;vec3 p=rot(aPos);p.xy+=uFloat;vPosition=p;float d=4.6-p.z;gl_Position=vec4(p.xy*uScale*uAspect,(d-4.6)*.75,d);}
 `;
 const fs=`
-precision highp float;uniform sampler2D uImage;varying vec3 vObj;varying vec3 vNormal;varying vec3 vPosition;varying float vFace;
+precision highp float;uniform sampler2D uImage;uniform float uDoubleSided;varying vec3 vObj;varying vec3 vNormal;varying vec3 vPosition;varying float vFace;
 float hash(vec3 p){return fract(sin(dot(p,vec3(127.1,311.7,74.7)))*43758.5453);}
 float noise(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(mix(hash(i),hash(i+vec3(1,0,0)),f.x),mix(hash(i+vec3(0,1,0)),hash(i+vec3(1,1,0)),f.x),f.y),mix(mix(hash(i+vec3(0,0,1)),hash(i+vec3(1,0,1)),f.x),mix(hash(i+vec3(0,1,1)),hash(i+vec3(1,1,1)),f.x),f.y),f.z);}
 void main(){vec3 N=normalize(vNormal);vec3 L=normalize(vec3(-.48,.8,1.2));vec3 V=normalize(vec3(0.,0.,4.6)-vPosition);float diff=max(dot(N,L),0.);float rim=pow(1.-max(dot(N,V),0.),2.);float sparkle=pow(max(dot(N,normalize(L+V)),0.),19.);
 float grain=noise(vObj*155.);float pits=noise(vObj*57.);float dust=noise(vObj*390.);
 vec3 base=vec3(.34,.105,.57)*(0.72+.38*grain+.18*dust);base*=mix(.72,1.12,smoothstep(.16,.65,pits));base+=vec3(.14,.06,.18)*smoothstep(.7,.95,grain);
 vec3 side=base*(.43+diff*.95)+vec3(.065,.023,.12)*rim+vec3(.06,.025,.08)*sparkle;
-vec2 uv=vec2(.5008,.5119)+vObj.xy*.382;
-vec4 tex=texture2D(uImage,uv);float front=vFace*smoothstep(.1,.92,tex.a);
+vec2 uv=vec2(.5008,.5119)+vObj.xy*.382;float backFace=uDoubleSided*smoothstep(.16,.20,-vObj.z);uv.x=mix(uv.x,1.-uv.x,step(.16,-vObj.z));
+vec4 tex=texture2D(uImage,uv);float textureAlpha=smoothstep(.1,.92,tex.a);float front=vFace*textureAlpha;float back=backFace*textureAlpha;
 vec3 photo=tex.rgb*(.79+.26*diff)+vec3(.027,.009,.047)*rim;
-gl_FragColor=vec4(mix(side,photo,front),1.);}
+gl_FragColor=vec4(mix(side,photo,max(front,back)),1.);}
 `;
 function shader(type,code){const s=gl.createShader(type);gl.shaderSource(s,code);gl.compileShader(s);if(!gl.getShaderParameter(s,gl.COMPILE_STATUS))throw new Error(gl.getShaderInfoLog(s));return s;}
 const program=gl.createProgram();gl.attachShader(program,shader(gl.VERTEX_SHADER,vs));gl.attachShader(program,shader(gl.FRAGMENT_SHADER,fs));gl.linkProgram(program);if(!gl.getProgramParameter(program,gl.LINK_STATUS))throw new Error(gl.getProgramInfoLog(program));gl.useProgram(program);
@@ -54,7 +54,7 @@ const index=gl.createBuffer();gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER,index);gl.bu
 const tex=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,tex);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
 gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,1,1,0,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array([115,44,173,255]));
 const image=new Image();image.onload=()=>{gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,image);};image.src=source;
-gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);let rotation=gl.getUniformLocation(program,'uRot'),aspect=gl.getUniformLocation(program,'uAspect'),floating=gl.getUniformLocation(program,'uFloat');
+gl.enable(gl.DEPTH_TEST);gl.clearColor(0,0,0,0);let rotation=gl.getUniformLocation(program,'uRot'),aspect=gl.getUniformLocation(program,'uAspect'),floating=gl.getUniformLocation(program,'uFloat'),scale=gl.getUniformLocation(program,'uScale'),doubleSided=gl.getUniformLocation(program,'uDoubleSided');
 let x=.14,y=-.32,ax=x,ay=y,px=0,py=0,drag=false,manual=false,paused=matchMedia('(prefers-reduced-motion: reduce)').matches,time=0,last=0,mouseX=0,mouseY=0;
 
 
@@ -65,7 +65,7 @@ canvas.addEventListener('pointerup',()=>{drag=false;manual=false;});canvas.addEv
 canvas.addEventListener('keydown',e=>{const offsets={ArrowLeft:[0,-.2],ArrowRight:[0,.2],ArrowUp:[-.2,0],ArrowDown:[.2,0]};if(offsets[e.key]){e.preventDefault();manual=true;ax+=offsets[e.key][0];ay+=offsets[e.key][1];}});canvas.addEventListener('keyup',()=>{manual=false;});
 function render(ms){const dt=Math.min(.045,(ms-last)/1000||0);last=ms;if(!paused)time+=dt;const rect=canvas.getBoundingClientRect(),dpr=Math.min(devicePixelRatio||1,1.5),w=Math.max(1,Math.round(rect.width*dpr)),h=Math.max(1,Math.round(rect.height*dpr));if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;gl.viewport(0,0,w,h);}
 if(!paused&&!manual){ax=.18+.20*Math.sin(time*.57)-mouseY*.19;if(autoSpin){ay+=dt*.60;}else{const target=-.35+.47*Math.sin(time*.49)+mouseX*.46;ay=target+Math.round((ay-target)/(Math.PI*2))*Math.PI*2;}}const ease=1-Math.exp(-dt*6);x+=(ax-x)*ease;y+=(ay-y)*ease;
-gl.uniform3f(rotation,x,y,.045*Math.sin(time*.54));gl.uniform2f(aspect,Math.min(1,h/w),Math.min(1,w/h));gl.uniform2f(floating,.055*Math.sin(time*.62),.10*Math.sin(time*1.02));gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.drawElements(gl.TRIANGLES,inds.length,gl.UNSIGNED_SHORT,0);requestAnimationFrame(render);}
+const desktopMark=compactLogo&&rect.width>=64;gl.uniform1f(scale,desktopMark?4.0:2.92);gl.uniform1f(doubleSided,desktopMark?1:0);gl.uniform3f(rotation,x,y,.045*Math.sin(time*.54));gl.uniform2f(aspect,Math.min(1,h/w),Math.min(1,w/h));gl.uniform2f(floating,.055*Math.sin(time*.62),.10*Math.sin(time*1.02));gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);gl.drawElements(gl.TRIANGLES,inds.length,gl.UNSIGNED_SHORT,0);requestAnimationFrame(render);}
 requestAnimationFrame(render);
 }
 </script></body></html>

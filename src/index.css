@@ -548,6 +548,27 @@ main header.border-b, main > div > div.border-b:first-child {
   text-align: center;
 }
 
+@media (min-width: 768px) {
+  .auth-premium-brand {
+    align-items: center;
+    gap: 16px;
+  }
+
+  .auth-premium-mark iframe {
+    width: 80px;
+    height: 80px;
+    transform: none;
+  }
+
+  .auth-premium-brand-name {
+    font-size: 32px;
+  }
+
+  .auth-premium-caption {
+    font-size: 14px;
+  }
+}
+
 @media (max-width: 860px) {
   .auth-premium-layout {
     grid-template-areas: "brand" "art" "content";
