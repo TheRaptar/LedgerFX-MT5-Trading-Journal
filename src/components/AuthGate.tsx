@@ -151,8 +151,8 @@ function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
 type Mode = 'signin' | 'create' | 'recover';
 
 const inputCls =
-  'w-full px-3.5 py-3 text-sm rounded-xl border border-slate-300 dark:border-slate-700 bg-white/80 dark:bg-slate-950/70 text-slate-900 dark:text-slate-100';
-const labelCls = 'block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1.5';
+  'w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3.5 text-[15px] leading-6 text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:placeholder:text-slate-500';
+const labelCls = 'mb-2 block text-sm font-medium text-slate-800 dark:text-slate-200';
 
 function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: string; hint?: string }) {
   const { label, hint, id, ...rest } = props;
@@ -260,7 +260,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
 
   return (
-    <AuthShell>
+    <AuthShell immersive={mode === 'signin'}>
       <div>
 
         {newCode ? (
