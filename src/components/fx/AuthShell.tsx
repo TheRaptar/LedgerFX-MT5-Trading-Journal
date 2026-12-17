@@ -116,7 +116,7 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
         <div className="auth-premium-art">
           <iframe
             className="auth-premium-iframe"
-            src="/ledgerfx-3d-pill.html"
+            src="/ledgerfx-3d-pill.html?embedded=1"
             title="Interactive 3D LedgerFX currency pill. Drag to rotate it."
             loading="eager"
             onLoad={makePillTransparent}
