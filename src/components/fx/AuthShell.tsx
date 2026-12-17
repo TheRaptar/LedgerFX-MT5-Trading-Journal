@@ -18,7 +18,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
         <div className="relative z-10 flex items-center gap-3">
           <BrandMark size={42} />
           <span className="font-display text-2xl font-semibold tracking-tight">
-            Currency<span className="text-orchid-300">Fied</span>
+            Currency<span className="text-orchid-300">fied</span>
           </span>
         </div>
 
@@ -57,7 +57,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
           <div className="mb-8 flex items-center gap-3 lg:hidden">
             <BrandMark size={38} />
             <span className="font-display text-xl font-semibold tracking-tight text-slate-900 dark:text-slate-100">
-              Currency<span className="text-orchid-500">Fied</span>
+              Currency<span className="text-orchid-500">fied</span>
             </span>
           </div>
 
@@ -97,8 +97,8 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
         <header className="auth-premium-brand">
           <span className="auth-premium-mark" aria-hidden="true"><BrandMark size={44} /></span>
           <span className="auth-premium-wordmark">
-            <span className="auth-premium-brand-name">Currency<span>Fied</span></span>
-            <span className="auth-premium-caption">LedgerFX trading journal</span>
+            <span className="auth-premium-brand-name">Currency<span>fied</span></span>
+            <span className="auth-premium-caption">Currencyfied trading journal</span>
           </span>
         </header>
 
