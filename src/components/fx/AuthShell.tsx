@@ -81,7 +81,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PremiumAuthShell({ children, ariaLabel, footerInArt }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean }) {
+function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean }) {
   const lite = useLite();
 
   function makePillTransparent(event: React.SyntheticEvent<HTMLIFrameElement>) {
@@ -144,6 +144,6 @@ function PremiumAuthShell({ children, ariaLabel, footerInArt }: { children: Reac
 /** Reuses the original account layout across sign-in and account creation. */
 export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean }) {
   return immersive
-    ? <PremiumAuthShell ariaLabel={ariaLabel} footerInArt={footerInArt}>{children}</PremiumAuthShell>
+    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt}>{children}</PremiumSignInShell>
     : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }
