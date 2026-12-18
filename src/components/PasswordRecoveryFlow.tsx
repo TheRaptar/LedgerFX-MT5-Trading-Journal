@@ -50,6 +50,19 @@ export function PasswordRecoveryFlow({
   const [notice, setNotice] = useState<string | null>(null);
 
   const passwordsDoNotMatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
+  const afterCard = step === 'forgot' ? (
+    <div className="flex flex-col items-center gap-3">
+      <button
+        type="button"
+        onClick={onUseRecoveryCode}
+        className="inline-flex items-center gap-2 text-sm text-slate-100 transition-colors hover:text-slate-50"
+      >
+        <KeyRound className="h-4 w-4" aria-hidden="true" />
+        Use your recovery code instead
+      </button>
+      {notice && <PreviewNotice>{notice}</PreviewNotice>}
+    </div>
+  ) : null;
 
   function changeStep(nextStep: RecoveryStep) {
     setStep(nextStep);
@@ -60,8 +73,7 @@ export function PasswordRecoveryFlow({
   function requestResetLink(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    setNotice('Preview only: no reset email was sent. Email delivery is not connected to this frontend.');
-    setStep('inbox');
+    setNotice('No reset email was sent. Email delivery is not connected yet.');
   }
 
   function submitNewPassword(event: React.FormEvent<HTMLFormElement>) {
@@ -79,13 +91,13 @@ export function PasswordRecoveryFlow({
   }
 
   return (
-    <AuthShell immersive ariaLabel="Password recovery" recoveryFlow>
+    <AuthShell immersive ariaLabel="Password recovery" recoveryFlow afterCard={afterCard}>
       <div>
         {step === 'forgot' && (
           <>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Forgot your password?</h1>
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password.</h1>
             <p className="mt-1.5 mb-5 text-sm leading-relaxed text-slate-400">
-              No worries. Enter your registered email address to reset your password.
+              Enter your registered email address to receive a password reset link.
             </p>
             <form onSubmit={requestResetLink} className="space-y-4">
               <div>
@@ -94,7 +106,7 @@ export function PasswordRecoveryFlow({
                   id="recovery-email"
                   type="email"
                   value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+                  onChange={(event) => { setEmail(event.target.value); setNotice(null); }}
                   autoComplete="email"
                   required
                   maxLength={254}
@@ -107,19 +119,8 @@ export function PasswordRecoveryFlow({
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
-            <PreviewNotice>
-              Frontend preview only. Reset email delivery is not connected, so this page does not send an email.
-            </PreviewNotice>
-            <div className="mt-5 flex flex-col items-center gap-3 text-center">
+            <div className="mt-5 flex justify-center">
               <BackButton onClick={onBackToSignIn} />
-              <button
-                type="button"
-                onClick={onUseRecoveryCode}
-                className="inline-flex items-center gap-2 text-sm text-orchid-300 transition-colors hover:text-orchid-200"
-              >
-                <KeyRound className="h-4 w-4" aria-hidden="true" />
-                Use your recovery code instead
-              </button>
             </div>
           </>
         )}
