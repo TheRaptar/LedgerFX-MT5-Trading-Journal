@@ -47,6 +47,8 @@ export default defineConfig(() => {
         'connect-github-to-chat-ledgerfx-trading-jou-ca398646eb37f205.v0.build',
         ...previewHostFallback,
         'sb-4kzst9jeglg3.vercel.run',
+        'sb-2okb3w30zk4s.vercel.run',
+        'sb-16xjrbu9gsks.vercel.run',
       ],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
