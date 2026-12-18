@@ -81,7 +81,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow, afterCard }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean; recoveryFlow: boolean; afterCard?: React.ReactNode }) {
+function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean; recoveryFlow: boolean }) {
   const lite = useLite();
 
   React.useEffect(() => {
@@ -148,7 +148,6 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow, af
           >
             {children}
           </m.div>
-          {afterCard && <div className="auth-premium-after-card">{afterCard}</div>}
         </section>
       </div>
     </main>
@@ -156,8 +155,8 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow, af
 }
 
 /** Reuses the original account layout across sign-in and account creation. */
-export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false, recoveryFlow = false, afterCard }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean; recoveryFlow?: boolean; afterCard?: React.ReactNode }) {
+export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false, recoveryFlow = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean; recoveryFlow?: boolean }) {
   return immersive
-    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt} recoveryFlow={recoveryFlow} afterCard={afterCard}>{children}</PremiumSignInShell>
+    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt} recoveryFlow={recoveryFlow}>{children}</PremiumSignInShell>
     : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }

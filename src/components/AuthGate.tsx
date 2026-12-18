@@ -374,7 +374,6 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
     return (
       <PasswordRecoveryFlow
         onBackToSignIn={() => { setShowPasswordRecovery(false); switchMode('signin'); }}
-        onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
       />
     );
   }

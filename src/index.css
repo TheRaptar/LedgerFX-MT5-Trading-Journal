@@ -803,11 +803,6 @@ main header.border-b, main > div > div.border-b:first-child {
   display: none;
 }
 
-.auth-premium--recovery .auth-premium-after-card {
-  margin-top: 1rem;
-  text-align: center;
-}
-
 @media (max-width: 860px) {
   .auth-premium--recovery .auth-premium-layout {
     grid-template-areas: none;

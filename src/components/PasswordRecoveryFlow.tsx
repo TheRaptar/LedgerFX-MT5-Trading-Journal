@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { AuthShell } from './fx/AuthShell.tsx';
 
 type RecoveryStep = 'forgot' | 'inbox' | 'reset' | 'complete' | 'invalid';
@@ -34,13 +34,7 @@ function BackButton({ onClick, children = 'Back to sign in' }: { onClick: () => 
   );
 }
 
-export function PasswordRecoveryFlow({
-  onBackToSignIn,
-  onUseRecoveryCode,
-}: {
-  onBackToSignIn: () => void;
-  onUseRecoveryCode: () => void;
-}) {
+export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () => void }) {
   const [step, setStep] = useState<RecoveryStep>('forgot');
   const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -97,19 +91,8 @@ export function PasswordRecoveryFlow({
     setNotice('Password updates are not connected yet. No password was changed.');
   }
 
-  const afterCard = step === 'forgot' ? (
-    <button
-      type="button"
-      onClick={onUseRecoveryCode}
-      className="inline-flex items-center justify-center gap-2 text-sm text-slate-100 transition-colors hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300"
-    >
-      <KeyRound className="h-4 w-4" aria-hidden="true" />
-      Use your recovery code instead
-    </button>
-  ) : null;
-
   return (
-    <AuthShell immersive ariaLabel="Password recovery" recoveryFlow afterCard={afterCard}>
+    <AuthShell immersive ariaLabel="Password recovery" recoveryFlow>
       <div>
         {step === 'forgot' && (
           <>
