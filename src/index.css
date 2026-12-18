@@ -521,7 +521,8 @@ main header.border-b, main > div > div.border-b:first-child {
   box-shadow: 0 0 0 3px rgba(184, 120, 255, 0.2);
 }
 
-.auth-premium-card button[type="submit"] {
+.auth-premium-card button[type="submit"],
+.auth-premium--recovery .auth-premium-card .auth-recovery-primary {
   border: 1px solid var(--auth-accent);
   border-radius: 0.85rem;
   background: var(--auth-accent);
@@ -529,8 +530,17 @@ main header.border-b, main > div > div.border-b:first-child {
   box-shadow: 0 10px 28px rgba(184, 120, 255, 0.18);
 }
 
-.auth-premium-card button[type="submit"]:hover:not(:disabled) {
+.auth-premium-card button[type="submit"]:hover:not(:disabled),
+.auth-premium--recovery .auth-premium-card .auth-recovery-primary:hover:not(:disabled) {
   filter: brightness(1.06);
+}
+
+.auth-premium--recovery .auth-premium-card {
+  border-color: rgba(244, 239, 250, 0.18);
+  background: rgba(15, 10, 22, 0.38);
+  box-shadow: 0 28px 84px rgba(9, 6, 14, 0.46), inset 0 1px 0 rgba(244, 239, 250, 0.07);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: blur(10px) saturate(1.1);
 }
 
 .auth-premium-card button[type="button"] {

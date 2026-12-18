@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
-import { ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound, Mail } from 'lucide-react';
+import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff, KeyRound } from 'lucide-react';
 import { AuthShell } from './fx/AuthShell.tsx';
 
-type RecoveryStep = 'forgot' | 'inbox' | 'reset' | 'complete';
+type RecoveryStep = 'forgot' | 'inbox' | 'reset' | 'complete' | 'invalid';
 
 const inputClassName =
   'w-full rounded-xl border border-slate-300 bg-slate-50 px-4 py-3.5 text-[15px] leading-6 text-slate-900 placeholder:text-slate-400 dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 dark:placeholder:text-slate-500';
 const labelClassName = 'mb-2 block text-sm font-medium text-slate-800 dark:text-slate-200';
+const primaryButtonClassName = 'auth-recovery-primary flex w-full items-center justify-center gap-2 rounded-xl px-4 py-3 text-sm font-semibold transition-colors';
 
 function PreviewNotice({ children }: { children: React.ReactNode }) {
   return (
@@ -25,7 +26,7 @@ function BackButton({ onClick, children = 'Back to sign in' }: { onClick: () => 
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-2 text-sm text-slate-300 transition-colors hover:text-orchid-300"
+      className="inline-flex items-center justify-center gap-2 text-sm text-slate-300 transition-colors hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
     >
       <ArrowLeft className="h-4 w-4" aria-hidden="true" />
       {children}
@@ -50,19 +51,6 @@ export function PasswordRecoveryFlow({
   const [notice, setNotice] = useState<string | null>(null);
 
   const passwordsDoNotMatch = confirmPassword.length > 0 && newPassword !== confirmPassword;
-  const afterCard = step === 'forgot' ? (
-    <div className="flex flex-col items-center gap-3">
-      <button
-        type="button"
-        onClick={onUseRecoveryCode}
-        className="inline-flex items-center gap-2 text-sm text-slate-100 transition-colors hover:text-slate-50"
-      >
-        <KeyRound className="h-4 w-4" aria-hidden="true" />
-        Use your recovery code instead
-      </button>
-      {notice && <PreviewNotice>{notice}</PreviewNotice>}
-    </div>
-  ) : null;
 
   function changeStep(nextStep: RecoveryStep) {
     setStep(nextStep);
@@ -70,15 +58,28 @@ export function PasswordRecoveryFlow({
     setNotice(null);
   }
 
+  function previewStep(nextStep: RecoveryStep, message: string) {
+    changeStep(nextStep);
+    setNotice(message);
+  }
+
   function requestResetLink(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
-    setNotice('No reset email was sent. Email delivery is not connected yet.');
+
+    if (import.meta.env.DEV) {
+      previewStep('inbox', 'Development preview only — no email was sent.');
+      return;
+    }
+
+    setNotice('Password recovery is not connected yet. No reset email was sent.');
   }
 
   function submitNewPassword(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setError(null);
+    setNotice(null);
+
     if (newPassword.length < 10) {
       setError('Your password must be at least 10 characters.');
       return;
@@ -87,19 +88,36 @@ export function PasswordRecoveryFlow({
       setError('Passwords do not match.');
       return;
     }
-    setNotice('Preview only: no password was changed. Password updates are not connected to this frontend.');
+
+    if (import.meta.env.DEV) {
+      previewStep('complete', 'Development preview only — no password was changed.');
+      return;
+    }
+
+    setNotice('Password updates are not connected yet. No password was changed.');
   }
+
+  const afterCard = step === 'forgot' ? (
+    <button
+      type="button"
+      onClick={onUseRecoveryCode}
+      className="inline-flex items-center justify-center gap-2 text-sm text-slate-100 transition-colors hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300"
+    >
+      <KeyRound className="h-4 w-4" aria-hidden="true" />
+      Use your recovery code instead
+    </button>
+  ) : null;
 
   return (
     <AuthShell immersive ariaLabel="Password recovery" recoveryFlow afterCard={afterCard}>
       <div>
         {step === 'forgot' && (
           <>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password.</h1>
-            <p className="mt-1.5 mb-5 text-sm leading-relaxed text-slate-400">
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password</h1>
+            <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-400">
               Enter your registered email address to receive a password reset link.
             </p>
-            <form onSubmit={requestResetLink} className="space-y-4">
+            <form onSubmit={requestResetLink} className="flex flex-col gap-4">
               <div>
                 <label htmlFor="recovery-email" className={labelClassName}>Email address</label>
                 <input
@@ -114,7 +132,8 @@ export function PasswordRecoveryFlow({
                   placeholder="you@example.com"
                 />
               </div>
-              <button type="submit" className="flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold">
+              {notice && <PreviewNotice>{notice}</PreviewNotice>}
+              <button type="submit" className={primaryButtonClassName}>
                 Send reset link
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
@@ -127,52 +146,49 @@ export function PasswordRecoveryFlow({
 
         {step === 'inbox' && (
           <>
-            <div className="mb-5 grid h-12 w-12 place-items-center rounded-2xl border border-orchid-300/25 bg-orchid-300/10 text-orchid-300">
-              <Mail className="h-5 w-5" aria-hidden="true" />
+            <div className="mb-5 grid size-12 place-items-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
+              <CheckCircle2 className="size-5" aria-hidden="true" />
             </div>
             <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Check your inbox</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
-              Once email delivery is connected, a reset link can be sent to <span className="font-medium text-slate-200">{email}</span>.
+              A password reset link is on its way to{' '}
+              <span className="break-all font-medium text-slate-100">{email}</span>.
             </p>
-            <PreviewNotice>
-              {notice ?? 'No email has been sent. This is the inbox screen preview; delivery will be handled by the backend.'}
-            </PreviewNotice>
-            <div className="mt-5 flex flex-col gap-3">
-              <button
-                type="button"
-                onClick={() => setNotice('No reset email was sent. Email delivery is not connected to this frontend.')}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950/40 px-4 py-3 text-sm font-semibold text-slate-100 transition-colors hover:bg-slate-900"
-              >
-                Resend reset link
-              </button>
-              <button
-                type="button"
-                onClick={() => changeStep('forgot')}
-                className="text-sm text-orchid-300 transition-colors hover:text-orchid-200"
-              >
-                Change email address
-              </button>
-              {import.meta.env.DEV && (
-                <button
-                  type="button"
-                  onClick={() => changeStep('reset')}
-                  className="mt-1 text-xs text-slate-500 underline decoration-slate-600 underline-offset-4 hover:text-slate-300"
-                >
-                  Preview reset password screen
-                </button>
-              )}
+            <p className="mt-3 text-sm leading-relaxed text-slate-400">
+              If it doesn&apos;t arrive in a few minutes, check your spam or junk folder.
+            </p>
+            <PreviewNotice>{notice ?? 'Development preview only — no email was sent.'}</PreviewNotice>
+            <div className="mt-6 flex flex-col items-center gap-4">
               <BackButton onClick={onBackToSignIn} />
+              {import.meta.env.DEV && (
+                <div className="flex flex-wrap justify-center gap-x-4 gap-y-2 border-t border-white/10 pt-4">
+                  <button
+                    type="button"
+                    onClick={() => changeStep('reset')}
+                    className="text-xs text-slate-400 underline decoration-slate-600 underline-offset-4 transition-colors hover:text-orchid-300"
+                  >
+                    Preview new-password screen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => changeStep('invalid')}
+                    className="text-xs text-slate-400 underline decoration-slate-600 underline-offset-4 transition-colors hover:text-orchid-300"
+                  >
+                    Preview expired-link screen
+                  </button>
+                </div>
+              )}
             </div>
           </>
         )}
 
         {step === 'reset' && (
           <>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password</h1>
-            <p className="mt-1.5 mb-5 text-sm leading-relaxed text-slate-400">
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Set a new password</h1>
+            <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-400">
               Choose a new password for your Currencyfied account.
             </p>
-            <form onSubmit={submitNewPassword} className="space-y-4">
+            <form onSubmit={submitNewPassword} className="flex flex-col gap-4">
               <div>
                 <label htmlFor="reset-new-password" className={labelClassName}>New password</label>
                 <div className="relative">
@@ -191,12 +207,13 @@ export function PasswordRecoveryFlow({
                     type="button"
                     onClick={() => setShowNewPassword((visible) => !visible)}
                     aria-label={showNewPassword ? 'Hide new password' : 'Show new password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-orchid-300"
+                    aria-pressed={showNewPassword}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300"
                   >
-                    {showNewPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showNewPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                   </button>
                 </div>
-                <p id="reset-password-hint" className="mt-1 text-xs leading-relaxed text-slate-500">At least 10 characters.</p>
+                <p id="reset-password-hint" className="mt-1 text-xs leading-relaxed text-slate-400">At least 10 characters.</p>
               </div>
               <div>
                 <label htmlFor="reset-confirm-password" className={labelClassName}>Confirm new password</label>
@@ -210,67 +227,79 @@ export function PasswordRecoveryFlow({
                     required
                     minLength={10}
                     aria-invalid={Boolean(passwordsDoNotMatch || error)}
-                    aria-describedby={passwordsDoNotMatch ? 'reset-confirm-error' : undefined}
+                    aria-describedby={passwordsDoNotMatch && !error ? 'reset-confirm-error' : undefined}
                     className={`${inputClassName} pr-11`}
                   />
                   <button
                     type="button"
                     onClick={() => setShowConfirmPassword((visible) => !visible)}
                     aria-label={showConfirmPassword ? 'Hide confirmation password' : 'Show confirmation password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-400 hover:text-orchid-300"
+                    aria-pressed={showConfirmPassword}
+                    className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-slate-400 hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300"
                   >
-                    {showConfirmPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
+                    {showConfirmPassword ? <EyeOff className="size-4" aria-hidden="true" /> : <Eye className="size-4" aria-hidden="true" />}
                   </button>
                 </div>
-                {passwordsDoNotMatch && <p id="reset-confirm-error" className="mt-1 text-xs text-red-400">Passwords do not match.</p>}
+                {passwordsDoNotMatch && !error && (
+                  <p id="reset-confirm-error" role="status" className="mt-1 text-xs text-red-300">Passwords do not match.</p>
+                )}
               </div>
-              {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-300">{error}</p>}
-              <button type="submit" className="flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold">
+              {error && <p role="alert" className="rounded-lg border border-red-400/20 bg-red-950/30 px-3.5 py-2.5 text-xs text-red-200">{error}</p>}
+              {notice && <PreviewNotice>{notice}</PreviewNotice>}
+              <button type="submit" className={primaryButtonClassName}>
                 Reset password
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
-            <PreviewNotice>
-              {notice ?? 'Frontend preview only. Reset tokens are not verified and passwords are not changed here.'}
-            </PreviewNotice>
             <div className="mt-5 flex flex-col items-center gap-3">
+              <BackButton onClick={() => changeStep('inbox')}>Back to email preview</BackButton>
               {import.meta.env.DEV && (
                 <button
                   type="button"
-                  onClick={() => changeStep('complete')}
+                  onClick={() => changeStep('invalid')}
                   className="text-xs text-slate-500 underline decoration-slate-600 underline-offset-4 hover:text-slate-300"
                 >
-                  Preview confirmation screen
+                  Preview expired-link screen
                 </button>
               )}
-              <BackButton onClick={() => changeStep('inbox')}>
-                Back to inbox preview
-              </BackButton>
             </div>
           </>
         )}
 
         {step === 'complete' && (
           <div className="text-center">
-            <div className="mx-auto mb-5 grid h-14 w-14 place-items-center rounded-2xl border border-orchid-300/25 bg-orchid-300/10 text-orchid-300">
-              <CheckCircle2 className="h-6 w-6" aria-hidden="true" />
+            <div className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
+              <CheckCircle2 className="size-6" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Password reset confirmed</h1>
-            <p className="mt-2 text-sm leading-relaxed text-slate-400">
-              You can now sign in to Currencyfied with your new password.
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Password updated</h1>
+            <p className="mt-2 text-sm leading-relaxed text-slate-300">
+              Your password has been updated. You can now sign in with your new password.
             </p>
-            <PreviewNotice>
-              Preview state only: no password was changed. A real confirmation should appear only after the backend verifies the reset.
-            </PreviewNotice>
-            <button
-              type="button"
-              onClick={onBackToSignIn}
-              className="mt-6 flex w-full items-center justify-center gap-2 px-4 py-3 text-sm font-semibold"
-            >
-              Return to sign in
+            <PreviewNotice>{notice ?? 'Development preview only — no password was changed.'}</PreviewNotice>
+            <button type="button" onClick={onBackToSignIn} className={`${primaryButtonClassName} mt-6`}>
+              Back to sign in
               <ArrowRight className="h-4 w-4" aria-hidden="true" />
             </button>
           </div>
+        )}
+
+        {step === 'invalid' && (
+          <>
+            <div className="mb-5 grid size-12 place-items-center rounded-2xl border border-red-400/20 bg-red-400/10 text-red-300">
+              <AlertCircle className="size-5" aria-hidden="true" />
+            </div>
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">This link can&apos;t be used</h1>
+            <p role="alert" className="mt-2 rounded-xl border border-red-400/20 bg-red-950/25 px-3.5 py-3 text-sm leading-relaxed text-red-200">
+              This password reset link is invalid or has expired. Request a new link to continue.
+            </p>
+            <button type="button" onClick={() => changeStep('forgot')} className={`${primaryButtonClassName} mt-6`}>
+              Request a new link
+              <ArrowRight className="h-4 w-4" aria-hidden="true" />
+            </button>
+            <div className="mt-5 flex justify-center">
+              <BackButton onClick={onBackToSignIn} />
+            </div>
+          </>
         )}
       </div>
     </AuthShell>

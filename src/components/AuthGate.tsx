@@ -373,7 +373,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   if (showPasswordRecovery) {
     return (
       <PasswordRecoveryFlow
-        onBackToSignIn={() => setShowPasswordRecovery(false)}
+        onBackToSignIn={() => { setShowPasswordRecovery(false); switchMode('signin'); }}
         onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
       />
     );
@@ -423,15 +423,14 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                       </span>
                       <button
                         type="button"
-                        disabled
-                        title="Email recovery is unavailable until its service is connected."
-                        className="rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400"
+                        onClick={() => { setMode('signin'); setShowPasswordRecovery(true); }}
+                        className="rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-600 transition-colors hover:border-orchid-300 hover:text-orchid-300 dark:border-slate-700 dark:text-slate-300"
                       >
                         Email reset link
                       </button>
                     </div>
                     <p className="text-xs text-slate-500 dark:text-slate-400">
-                      Email recovery is unavailable until the email service is connected.
+                      You can also request a reset link by email.
                     </p>
                   </div>
                 )}
