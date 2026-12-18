@@ -212,16 +212,19 @@ function SignupPasswordField({ id, label, value, onChange, visible, onToggle, hi
   );
 }
 
-function GoogleAuthButton({ label, compact = false }: { label: string; compact?: boolean }) {
+function GoogleAuthButton({ label, compact = false, showComingSoon = false }: { label: string; compact?: boolean; showComingSoon?: boolean }) {
   return (
     <button
       type="button"
       disabled
-      title="Google authentication is unavailable until its provider is connected."
-      className={`auth-provider-button w-full flex min-w-0 items-center justify-center rounded-xl border border-slate-300 bg-white/90 py-3 font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70 ${compact ? 'gap-1.5 px-2 text-sm' : 'gap-3 px-4 text-sm'}`}
+      title={showComingSoon ? 'Google sign-up is not connected yet.' : 'Google authentication is unavailable until its provider is connected.'}
+      className={`auth-provider-button w-full flex min-w-0 items-center justify-center rounded-xl border border-slate-300 bg-white/90 py-3 font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70 ${showComingSoon ? 'flex-wrap' : ''} ${compact ? 'gap-1.5 px-2 text-sm' : 'gap-3 px-4 text-sm'}`}
     >
       <img src="/google-logo.svg" alt="" aria-hidden="true" width={compact ? 18 : 20} height={compact ? 18 : 20} />
       <span className="min-w-0 text-center leading-tight">{label}</span>
+      {showComingSoon && import.meta.env.PROD && (
+        <span className="whitespace-nowrap rounded-full border border-orchid-300/25 bg-orchid-300/10 px-2 py-0.5 text-sm font-medium text-orchid-200">Coming soon</span>
+      )}
     </button>
   );
 }
@@ -231,11 +234,14 @@ function AppleAuthButton() {
     <button
       type="button"
       disabled
-      title="Apple authentication is unavailable until its provider is connected."
-      className="auth-provider-button w-full flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white/90 px-2 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+      title="Apple sign-up is not connected yet."
+      className="auth-provider-button w-full flex min-w-0 flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white/90 px-2 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
     >
       <img className="auth-apple-mark" src="/apple-logo.svg" alt="" aria-hidden="true" width={18} height={18} />
-      <span className="min-w-0 text-center leading-tight">Apple sign-up unavailable</span>
+      <span className="min-w-0 text-center leading-tight">Sign up with Apple</span>
+      {import.meta.env.PROD && (
+        <span className="whitespace-nowrap rounded-full border border-orchid-300/25 bg-orchid-300/10 px-2 py-0.5 text-sm font-medium text-orchid-200">Coming soon</span>
+      )}
     </button>
   );
 }
@@ -346,13 +352,14 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   }
 
   const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account.' : 'Reset your password';
-  const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Registration unavailable' : 'Reset password';
+  const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
   const passwordsDoNotMatch = mode === 'create' && confirmPassword.length > 0 && password !== confirmPassword;
 
   if (showPasswordRecovery) {
     return (
       <PasswordRecoveryFlow
         onBackToSignIn={() => { setShowPasswordRecovery(false); switchMode('signin'); }}
+        onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
       />
     );
   }
@@ -384,7 +391,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
               <div className="mb-5">
                 {mode === 'create' ? (
                   <div className="grid grid-cols-2 gap-3">
-                    <GoogleAuthButton label="Google sign-up unavailable" compact />
+                    <GoogleAuthButton label="Sign up with Google" compact showComingSoon />
                     <AppleAuthButton />
                   </div>
                 ) : (
@@ -479,16 +486,36 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 </div>
               )}
               {mode === 'create' && (
-                <Field id="lfx-referral" label="Referral code unavailable" value="" disabled autoComplete="off" maxLength={40} />
+                <Field
+                  id="lfx-referral"
+                  label="Referral code (optional)"
+                  value=""
+                  disabled
+                  autoComplete="off"
+                  maxLength={40}
+                  hint={import.meta.env.PROD ? 'Coming soon' : undefined}
+                />
               )}
               {mode === 'create' && (
-                <div role="status" className="rounded-lg border border-slate-300/70 bg-slate-100/60 px-3.5 py-2.5 text-xs leading-relaxed text-slate-600 dark:border-slate-700 dark:bg-slate-900/40 dark:text-slate-300">
-                  <p className="font-medium text-slate-800 dark:text-slate-100">Registration unavailable</p>
-                  <p>Sign-up will remain closed until approved legal policies are published.</p>
-                  <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1">
-                    <span aria-disabled="true">Terms of Service — unavailable</span>
-                    <span aria-disabled="true">Privacy Policy — unavailable</span>
-                  </div>
+                <div className="space-y-2">
+                  <label htmlFor="lfx-terms" className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
+                    <input
+                      id="lfx-terms"
+                      type="checkbox"
+                      disabled
+                      aria-describedby="lfx-registration-availability"
+                      className="mt-1 size-4 shrink-0 accent-orchid-300 disabled:opacity-70"
+                    />
+                    <span>
+                      I agree to the{' '}
+                      <span className="text-orchid-200/70">Terms of Service</span>
+                      {' '}and{' '}
+                      <span className="text-orchid-200/70">Privacy Policy</span>.
+                    </span>
+                  </label>
+                  <p id="lfx-registration-availability" role="status" className="text-xs leading-relaxed text-orchid-200/75">
+                    Registration opens when the approved legal policies are published.
+                  </p>
                 </div>
               )}
               {error && error !== 'Passwords do not match.' && (
@@ -500,7 +527,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white transition-colors disabled:opacity-60"
               >
                 {busy ? 'Working...' : cta}
-                {mode !== 'create' && <ArrowRight className="w-4 h-4" aria-hidden="true" />}
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
             <div className={`mt-5 flex flex-wrap items-center gap-2 text-sm ${mode === 'create' ? 'justify-center' : 'justify-between'}`}>
@@ -509,7 +536,13 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   {canRegister ? (
                     <button type="button" onClick={() => switchMode('create')} className="text-blue-700 dark:text-blue-400 hover:underline">Create an account</button>
                   ) : (<span className="text-slate-500 text-xs">Sign-ups are closed on this server.</span>)}
-                  <button type="button" onClick={() => switchMode('recover')} className="text-slate-600 dark:text-slate-400 hover:underline">Forgot password?</button>
+                  <button
+                    type="button"
+                    onClick={() => { switchMode('signin'); setShowPasswordRecovery(true); }}
+                    className="text-slate-600 dark:text-slate-400 hover:underline"
+                  >
+                    Forgot password?
+                  </button>
                 </>
               ) : mode === 'create' ? (
                 <p className="text-center text-slate-400">

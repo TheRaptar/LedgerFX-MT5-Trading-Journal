@@ -34,7 +34,7 @@ function BackButton({ onClick, children = 'Back to sign in' }: { onClick: () => 
   );
 }
 
-export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () => void }) {
+export function PasswordRecoveryFlow({ onBackToSignIn, onUseRecoveryCode }: { onBackToSignIn: () => void; onUseRecoveryCode: () => void }) {
   const [step, setStep] = useState<RecoveryStep>('forgot');
   const [email, setEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
@@ -97,10 +97,12 @@ export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () =>
         {step === 'forgot' && (
           <>
             <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password</h1>
-            <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-400">
-              Enter your registered email address to preview the unfinished reset flow.
+            <p className="mb-2 mt-1.5 text-sm leading-relaxed text-slate-400">
+              Enter your email address to request a reset link.
             </p>
-            <PreviewNotice>Email password recovery is unavailable. This development preview will not send email or change your password.</PreviewNotice>
+            <p className="mb-5 text-sm leading-relaxed text-orchid-200/75">
+              Email recovery isn&apos;t connected yet, so no email will be sent.
+            </p>
             <form onSubmit={requestResetLink} className="flex flex-col gap-4">
               <div>
                 <label htmlFor="recovery-email" className={labelClassName}>Email address</label>
@@ -122,8 +124,15 @@ export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () =>
                 <ArrowRight className="h-4 w-4" aria-hidden="true" />
               </button>
             </form>
-            <div className="mt-5 flex justify-center">
+            <div className="mt-5 flex flex-col items-center gap-3">
               <BackButton onClick={onBackToSignIn} />
+              <button
+                type="button"
+                onClick={onUseRecoveryCode}
+                className="text-sm text-orchid-200 transition-colors hover:text-orchid-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orchid-300 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
+              >
+                Use recovery code instead
+              </button>
             </div>
           </>
         )}
