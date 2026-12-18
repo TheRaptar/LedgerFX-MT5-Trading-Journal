@@ -449,6 +449,7 @@ main header.border-b, main > div > div.border-b:first-child {
 
 .auth-premium-art {
   position: relative;
+  container-type: inline-size;
   z-index: 1;
   grid-area: art;
   display: grid;
@@ -589,9 +590,10 @@ main header.border-b, main > div > div.border-b:first-child {
 
 .auth-premium-footer--art {
   position: absolute;
-  top: 77%;
+  top: calc(50% + var(--pill-bottom-offset, min(34cqw, 31.28svh, 265px)) + 45px);
   left: 0;
   width: 100%;
+  margin: 0;
 }
 
 @media (min-width: 768px) {
@@ -633,10 +635,6 @@ main header.border-b, main > div > div.border-b:first-child {
     height: clamp(16rem, 40svh, 22rem);
     margin-inline: -0.5rem;
     transform: none;
-  }
-
-  .auth-premium-footer--art {
-    top: 73%;
   }
 
   .auth-premium-iframe {
@@ -724,10 +722,6 @@ main header.border-b, main > div > div.border-b:first-child {
     padding-top: 0.5rem;
   }
 
-  .auth-premium--signup .auth-premium-footer--art {
-    top: 75%;
-    margin-top: 0;
-  }
 }
 
 @media (min-width: 861px) and (max-height: 850px) {

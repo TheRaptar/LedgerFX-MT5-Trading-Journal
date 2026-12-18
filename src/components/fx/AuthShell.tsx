@@ -84,6 +84,20 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
 function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean }) {
   const lite = useLite();
 
+  React.useEffect(() => {
+    function syncPillClearance(event: MessageEvent) {
+      const frame = document.querySelector<HTMLIFrameElement>('.auth-premium-iframe');
+      const footer = document.querySelector<HTMLElement>('.auth-premium-footer--art');
+      if (event.origin !== window.location.origin || event.source !== frame?.contentWindow) return;
+      const message = event.data as { type?: unknown; bottomOffset?: unknown } | null;
+      if (message?.type !== 'currencyfied-pill-bounds' || typeof message.bottomOffset !== 'number' || !Number.isFinite(message.bottomOffset)) return;
+      footer?.style.setProperty('--pill-bottom-offset', `${Math.max(0, message.bottomOffset)}px`);
+    }
+
+    window.addEventListener('message', syncPillClearance);
+    return () => window.removeEventListener('message', syncPillClearance);
+  }, []);
+
   function makePillTransparent(event: React.SyntheticEvent<HTMLIFrameElement>) {
     const frameDocument = event.currentTarget.contentDocument;
     if (!frameDocument) return;
@@ -121,7 +135,7 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: Re
             loading="eager"
             onLoad={makePillTransparent}
           />
-          {footerInArt && <p className="auth-premium-footer auth-premium-footer--art">Discipline is the real edge.</p>}
+          <p className="auth-premium-footer auth-premium-footer--art">Discipline is the real edge.</p>
         </div>
 
         <section className="auth-premium-content" aria-label={ariaLabel}>
@@ -134,7 +148,6 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: Re
           >
             {children}
           </m.div>
-          {!footerInArt && <p className="auth-premium-footer">Discipline is the real edge.</p>}
         </section>
       </div>
     </main>
