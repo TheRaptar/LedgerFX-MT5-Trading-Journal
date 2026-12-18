@@ -81,7 +81,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean }) {
+function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean; recoveryFlow: boolean }) {
   const lite = useLite();
 
   React.useEffect(() => {
@@ -106,7 +106,7 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: Re
   }
 
   return (
-    <main className={`auth-premium${footerInArt ? ' auth-premium--signup' : ''}`}>
+    <main className={`auth-premium${footerInArt ? ' auth-premium--signup' : ''}${recoveryFlow ? ' auth-premium--recovery' : ''}`}>
       <div className="auth-premium-layout">
         <header className="auth-premium-brand">
           <span className="auth-premium-mark" aria-hidden="true">
@@ -155,8 +155,8 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: Re
 }
 
 /** Reuses the original account layout across sign-in and account creation. */
-export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean }) {
+export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false, recoveryFlow = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean; recoveryFlow?: boolean }) {
   return immersive
-    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt}>{children}</PremiumSignInShell>
+    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt} recoveryFlow={recoveryFlow}>{children}</PremiumSignInShell>
     : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }

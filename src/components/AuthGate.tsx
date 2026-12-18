@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { ShieldCheck, ArrowRight, Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
 import { api, setAuthToken, type AuthStatusResponse } from '../lib/api.ts';
 import { AuthShell } from './fx/AuthShell.tsx';
+import { PasswordRecoveryFlow } from './PasswordRecoveryFlow.tsx';
 
 interface AuthGateProps {
   status: AuthStatusResponse;
@@ -294,6 +295,7 @@ function RecoveryCodeStep({ code, onDone }: { code: string; onDone: () => void }
 function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const canRegister = status.registrationOpen !== false;
   const [mode, setMode] = useState<Mode>('signin');
+  const [showPasswordRecovery, setShowPasswordRecovery] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
@@ -367,6 +369,15 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account.' : 'Reset your password';
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
   const passwordsDoNotMatch = mode === 'create' && confirmPassword.length > 0 && password !== confirmPassword;
+
+  if (showPasswordRecovery) {
+    return (
+      <PasswordRecoveryFlow
+        onBackToSignIn={() => setShowPasswordRecovery(false)}
+        onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
+      />
+    );
+  }
 
   return (
     <AuthShell immersive={mode === 'signin' || mode === 'create'} ariaLabel={mode === 'create' ? 'Create an account' : 'Sign in'} footerInArt={mode === 'create'}>
@@ -514,7 +525,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   {canRegister ? (
                     <button type="button" onClick={() => switchMode('create')} className="text-blue-700 dark:text-blue-400 hover:underline">Create an account</button>
                   ) : (<span className="text-slate-500 text-xs">Sign-ups are closed on this server.</span>)}
-                  <button type="button" onClick={() => switchMode('recover')} className="text-slate-600 dark:text-slate-400 hover:underline">Forgot password?</button>
+                  <button type="button" onClick={() => setShowPasswordRecovery(true)} className="text-slate-600 dark:text-slate-400 hover:underline">Forgot password?</button>
                 </>
               ) : mode === 'create' ? (
                 <p className="text-center text-slate-400">

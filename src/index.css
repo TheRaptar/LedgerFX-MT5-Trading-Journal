@@ -596,6 +596,10 @@ main header.border-b, main > div > div.border-b:first-child {
   margin: 0;
 }
 
+.auth-premium--recovery .auth-premium-footer--art {
+  top: calc(50% + var(--pill-bottom-offset, min(34cqw, 31.28svh, 265px)) + 48px);
+}
+
 @media (min-width: 768px) {
   .auth-premium-brand {
     align-items: center;
