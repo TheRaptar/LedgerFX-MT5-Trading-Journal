@@ -536,6 +536,45 @@ main header.border-b, main > div > div.border-b:first-child {
   color: var(--auth-accent);
 }
 
+.auth-provider-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.auth-provider-button:disabled:hover {
+  filter: none;
+}
+
+.auth-premium-card button.auth-provider-button {
+  border-color: rgba(244, 239, 250, 0.18);
+  background: rgba(9, 6, 14, 0.54);
+  color: var(--auth-foreground);
+  box-shadow: inset 0 1px 0 rgba(244, 239, 250, 0.04);
+}
+
+.auth-premium-card button.auth-provider-button:hover:not(:disabled) {
+  background: rgba(21, 16, 30, 0.9);
+}
+
+.auth-premium-card .auth-divider {
+  color: var(--auth-muted);
+}
+
+.auth-premium-card .auth-divider-line {
+  background-color: rgba(244, 239, 250, 0.14);
+}
+
+.auth-verification-input {
+  padding-inline: 0.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-verification-preview input:disabled,
+.auth-verification-preview button:disabled {
+  cursor: not-allowed;
+}
+
 .auth-premium-card .border-t {
   border-color: rgba(244, 239, 250, 0.12);
 }

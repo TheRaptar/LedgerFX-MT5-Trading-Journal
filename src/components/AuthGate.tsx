@@ -165,6 +165,70 @@ function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: str
   );
 }
 
+function GoogleAuthButton({ label }: { label: string }) {
+  return (
+    <button
+      type="button"
+      disabled
+      title="Google authentication is unavailable until its provider is connected."
+      className="auth-provider-button w-full flex items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white/90 px-4 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+    >
+      <img src="/google-logo.svg" alt="" aria-hidden="true" width={20} height={20} />
+      <span>{label}</span>
+    </button>
+  );
+}
+
+function AuthDivider() {
+  return (
+    <div className="auth-divider my-4 flex items-center gap-3 text-xs text-slate-400 dark:text-slate-500" role="separator" aria-label="or continue with email">
+      <span className="auth-divider-line h-px flex-1 bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+      <span>or continue with email</span>
+      <span className="auth-divider-line h-px flex-1 bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
+    </div>
+  );
+}
+
+function EmailVerificationPreview() {
+  return (
+    <details className="auth-verification-preview rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-950/40">
+      <summary className="cursor-pointer text-sm font-medium text-slate-800 dark:text-slate-200">
+        <span className="ml-1">Email verification</span>
+        <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">Not connected</span>
+      </summary>
+      <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
+        Verification actions are disabled until email delivery is connected.
+      </p>
+      <fieldset disabled className="mt-3 min-w-0 space-y-3">
+        <legend className="mb-2 text-sm font-medium text-slate-800 dark:text-slate-200">Enter the six-digit code</legend>
+        <div className="grid grid-cols-6 gap-2">
+          {Array.from({ length: 6 }, (_, index) => (
+            <input
+              key={index}
+              type="text"
+              inputMode="numeric"
+              autoComplete={index === 0 ? 'one-time-code' : 'off'}
+              maxLength={1}
+              pattern="[0-9]"
+              aria-label={`Verification digit ${index + 1}`}
+              disabled
+              className={`${inputCls} auth-verification-input`}
+            />
+          ))}
+        </div>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" disabled className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400">
+            Verify email
+          </button>
+          <button type="button" disabled className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400">
+            Resend code
+          </button>
+        </div>
+      </fieldset>
+    </details>
+  );
+}
+
 /** Shown once after sign-up or recovery. The code is the only way back in if the password is lost. */
 function RecoveryCodeStep({ code, onDone }: { code: string; onDone: () => void }) {
   const [copied, setCopied] = useState(false);
@@ -278,11 +342,37 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   ? 'Enter the recovery code you saved when you created your account.'
                   : 'Track your trades. Refine your edge.'}
             </p>
+            {mode !== 'recover' && (
+              <div className="mb-5">
+                <GoogleAuthButton label={mode === 'create' ? 'Sign up with Google' : 'Continue with Google'} />
+                <AuthDivider />
+              </div>
+            )}
             <form onSubmit={submit} className="space-y-4">
               {mode === 'create' && (
                 <Field id="lfx-name" label="Name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" required maxLength={60} />
               )}
-              <Field id="lfx-email" label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+              {mode === 'recover' && (
+                  <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Password recovery methods">
+                      <span className="rounded-full border border-orchid-300/50 bg-orchid-100/60 px-3 py-1.5 text-xs font-medium text-slate-800 dark:border-orchid-400/40 dark:bg-orchid-400/10 dark:text-slate-100">
+                        Recovery code
+                      </span>
+                      <button
+                        type="button"
+                        disabled
+                        title="Email recovery is unavailable until its service is connected."
+                        className="rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400"
+                      >
+                        Email reset link
+                      </button>
+                    </div>
+                    <p className="text-xs text-slate-500 dark:text-slate-400">
+                      Email recovery is unavailable until the email service is connected.
+                    </p>
+                  </div>
+                )}
+                <Field id="lfx-email" label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
               {mode === 'recover' && (
                 <Field id="lfx-code" label="Recovery code" value={recoveryCodeInput} onChange={(e) => setRecoveryCodeInput(e.target.value)} autoComplete="off" required />
               )}
@@ -333,6 +423,16 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
+            {mode === 'create' && (
+              <div className="mt-4 space-y-4">
+                <EmailVerificationPreview />
+                <p className="flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400" aria-label="Legal links">
+                  <a href="/terms" className="text-blue-700 underline-offset-4 hover:underline dark:text-blue-400">Terms of Service</a>
+                  <span aria-hidden="true">·</span>
+                  <a href="/privacy" className="text-blue-700 underline-offset-4 hover:underline dark:text-blue-400">Privacy Policy</a>
+                </p>
+              </div>
+            )}
             <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm">
               {mode === 'signin' ? (
                 <>
