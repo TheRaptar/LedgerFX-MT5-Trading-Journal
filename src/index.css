@@ -665,3 +665,78 @@ main header.border-b, main > div > div.border-b:first-child {
     padding: 1.2rem;
   }
 }
+
+.auth-apple-mark {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  filter: brightness(0) invert(1);
+}
+
+@media (min-width: 861px) {
+  .auth-premium--signup .auth-premium-layout {
+    row-gap: 0.75rem;
+    padding-bottom: 0;
+  }
+
+  .auth-premium--signup .auth-premium-art {
+    align-self: start;
+    height: 100svh;
+    min-height: 100svh;
+  }
+
+  .auth-premium--signup .auth-premium-content {
+    align-self: start;
+  }
+
+  .auth-premium--signup .auth-premium-card {
+    padding-block: 1rem;
+  }
+
+  .auth-premium--signup .auth-premium-eyebrow {
+    margin-bottom: 0.25rem;
+  }
+
+  .auth-premium--signup .auth-premium-card label.mb-2 {
+    margin-bottom: 0.25rem;
+  }
+
+  .auth-premium--signup .auth-premium-card > div > div.mb-5 {
+    margin-bottom: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .auth-divider {
+    margin-block: 0.375rem;
+  }
+
+  .auth-premium--signup .auth-premium-card form.space-y-4 > :not(:first-child) {
+    margin-top: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-5 {
+    margin-top: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-6.pt-5 {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-footer--art {
+    top: 75%;
+    margin-top: 0;
+  }
+}
+
+@media (min-width: 861px) and (max-height: 850px) {
+  .auth-premium--signup .auth-premium-card {
+    padding-block: 0.75rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-6.pt-5 {
+    margin-top: 0.375rem;
+    padding-top: 0.375rem;
+  }
+}

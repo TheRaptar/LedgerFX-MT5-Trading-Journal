@@ -231,9 +231,10 @@ function AppleAuthButton() {
       type="button"
       disabled
       title="Apple authentication is unavailable until its provider is connected."
-      className="auth-provider-button w-full flex items-center justify-center rounded-xl border border-slate-300 bg-white/90 px-3 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+      className="auth-provider-button w-full flex min-w-0 items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white/90 px-2 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
     >
-      Sign up with Apple
+      <img className="auth-apple-mark" src="/apple-logo.svg" alt="" aria-hidden="true" width={18} height={18} />
+      <span className="min-w-0 text-center leading-tight">Sign up with Apple</span>
     </button>
   );
 }
@@ -477,17 +478,6 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
               {mode === 'create' && (
                 <Field id="lfx-referral" label="Referral code (optional)" value={referralCode} onChange={(e) => setReferralCode(e.target.value)} autoComplete="off" maxLength={40} />
               )}
-              {mode === 'create' && status.legacyJournalAvailable && (
-                <Field
-                  id="lfx-legacy"
-                  label="Original journal password (optional)"
-                  hint="Fill this in to move the journal that already exists on this server into your new account."
-                  type="password"
-                  value={legacyPassword}
-                  onChange={(e) => setLegacyPassword(e.target.value)}
-                  autoComplete="off"
-                />
-              )}
               {mode === 'create' && (
                 <label htmlFor="lfx-terms" className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
                   <input
@@ -538,9 +528,9 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
             <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">
               <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
               <p className="leading-relaxed">
-                {mode === 'signin'
-                  ? 'Your data stays private. Your trades stay in your control.'
-                  : 'CurrencyFied only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.'}
+                {mode === 'recover'
+                  ? 'CurrencyFied only reads your MT5 history. It never places or changes trades. Broker passwords are encrypted before they are stored.'
+                  : 'Your data stays private. Your trades stay in your control.'}
               </p>
             </div>
           </>

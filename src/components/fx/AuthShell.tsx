@@ -92,7 +92,7 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt }: { children: Re
   }
 
   return (
-    <main className="auth-premium">
+    <main className={`auth-premium${footerInArt ? ' auth-premium--signup' : ''}`}>
       <div className="auth-premium-layout">
         <header className="auth-premium-brand">
           <span className="auth-premium-mark" aria-hidden="true">
