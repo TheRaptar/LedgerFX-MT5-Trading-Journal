@@ -81,8 +81,22 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PremiumSignInShell({ children }: { children: React.ReactNode }) {
+function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean; recoveryFlow: boolean }) {
   const lite = useLite();
+
+  React.useEffect(() => {
+    function syncPillClearance(event: MessageEvent) {
+      const frame = document.querySelector<HTMLIFrameElement>('.auth-premium-iframe');
+      const footer = document.querySelector<HTMLElement>('.auth-premium-footer--art');
+      if (event.origin !== window.location.origin || event.source !== frame?.contentWindow) return;
+      const message = event.data as { type?: unknown; bottomOffset?: unknown } | null;
+      if (message?.type !== 'currencyfied-pill-bounds' || typeof message.bottomOffset !== 'number' || !Number.isFinite(message.bottomOffset)) return;
+      footer?.style.setProperty('--pill-bottom-offset', `${Math.max(0, message.bottomOffset)}px`);
+    }
+
+    window.addEventListener('message', syncPillClearance);
+    return () => window.removeEventListener('message', syncPillClearance);
+  }, []);
 
   function makePillTransparent(event: React.SyntheticEvent<HTMLIFrameElement>) {
     const frameDocument = event.currentTarget.contentDocument;
@@ -92,14 +106,14 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <main className="auth-premium">
+    <main className={`auth-premium${footerInArt ? ' auth-premium--signup' : ''}${recoveryFlow ? ' auth-premium--recovery' : ''}`}>
       <div className="auth-premium-layout">
         <header className="auth-premium-brand">
           <span className="auth-premium-mark" aria-hidden="true">
             <iframe
               className="pointer-events-none h-11 w-11 shrink-0 border-0 bg-transparent"
               src="/currencyfied-mini-pill.html"
-              title="Animated CurrencyFied 3D pill logo"
+              title="Animated Currencyfied 3D pill logo"
               width={44}
               height={44}
               tabIndex={-1}
@@ -117,13 +131,14 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
           <iframe
             className="auth-premium-iframe"
             src="/ledgerfx-3d-pill.html?embedded=1"
-            title="Interactive 3D LedgerFX currency pill. Drag to rotate it."
+            title="Interactive 3D Currencyfied purple pill. Drag to rotate it."
             loading="eager"
             onLoad={makePillTransparent}
           />
+          <p className="auth-premium-footer auth-premium-footer--art">Discipline is the real edge.</p>
         </div>
 
-        <section className="auth-premium-content" aria-label="Sign in">
+        <section className="auth-premium-content" aria-label={ariaLabel}>
           <p className="auth-premium-eyebrow font-mono">YOUR TRADING WORKSPACE</p>
           <m.div
             initial={lite ? false : { opacity: 0, y: 16 }}
@@ -133,16 +148,15 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
           >
             {children}
           </m.div>
-          <p className="auth-premium-footer">Discipline is the real edge.</p>
         </section>
       </div>
     </main>
   );
 }
 
-/** Reuses the original account layout outside of the sign-in view. */
-export function AuthShell({ children, immersive = false }: { children: React.ReactNode; immersive?: boolean }) {
+/** Reuses the original account layout across sign-in and account creation. */
+export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false, recoveryFlow = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean; recoveryFlow?: boolean }) {
   return immersive
-    ? <PremiumSignInShell>{children}</PremiumSignInShell>
+    ? <PremiumSignInShell ariaLabel={ariaLabel} footerInArt={footerInArt} recoveryFlow={recoveryFlow}>{children}</PremiumSignInShell>
     : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }

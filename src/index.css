@@ -449,6 +449,7 @@ main header.border-b, main > div > div.border-b:first-child {
 
 .auth-premium-art {
   position: relative;
+  container-type: inline-size;
   z-index: 1;
   grid-area: art;
   display: grid;
@@ -520,7 +521,8 @@ main header.border-b, main > div > div.border-b:first-child {
   box-shadow: 0 0 0 3px rgba(184, 120, 255, 0.2);
 }
 
-.auth-premium-card button[type="submit"] {
+.auth-premium-card button[type="submit"],
+.auth-premium--recovery .auth-premium-card .auth-recovery-primary {
   border: 1px solid var(--auth-accent);
   border-radius: 0.85rem;
   background: var(--auth-accent);
@@ -528,12 +530,60 @@ main header.border-b, main > div > div.border-b:first-child {
   box-shadow: 0 10px 28px rgba(184, 120, 255, 0.18);
 }
 
-.auth-premium-card button[type="submit"]:hover:not(:disabled) {
+.auth-premium-card button[type="submit"]:hover:not(:disabled),
+.auth-premium--recovery .auth-premium-card .auth-recovery-primary:hover:not(:disabled) {
   filter: brightness(1.06);
+}
+
+.auth-premium--recovery .auth-premium-card {
+  border-color: rgba(244, 239, 250, 0.18);
+  background: rgba(15, 10, 22, 0.38);
+  box-shadow: 0 28px 84px rgba(9, 6, 14, 0.46), inset 0 1px 0 rgba(244, 239, 250, 0.07);
+  -webkit-backdrop-filter: blur(10px) saturate(1.1);
+  backdrop-filter: blur(10px) saturate(1.1);
 }
 
 .auth-premium-card button[type="button"] {
   color: var(--auth-accent);
+}
+
+.auth-provider-button:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
+.auth-provider-button:disabled:hover {
+  filter: none;
+}
+
+.auth-premium-card button.auth-provider-button {
+  border-color: rgba(244, 239, 250, 0.18);
+  background: rgba(9, 6, 14, 0.54);
+  color: var(--auth-foreground);
+  box-shadow: inset 0 1px 0 rgba(244, 239, 250, 0.04);
+}
+
+.auth-premium-card button.auth-provider-button:hover:not(:disabled) {
+  background: rgba(21, 16, 30, 0.9);
+}
+
+.auth-premium-card .auth-divider {
+  color: var(--auth-muted);
+}
+
+.auth-premium-card .auth-divider-line {
+  background-color: rgba(244, 239, 250, 0.14);
+}
+
+.auth-verification-input {
+  padding-inline: 0.25rem;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.auth-verification-preview input:disabled,
+.auth-verification-preview button:disabled {
+  cursor: not-allowed;
 }
 
 .auth-premium-card .border-t {
@@ -546,6 +596,18 @@ main header.border-b, main > div > div.border-b:first-child {
   font-size: 0.78rem;
   line-height: 1.5;
   text-align: center;
+}
+
+.auth-premium-footer--art {
+  position: absolute;
+  top: calc(50% + var(--pill-bottom-offset, min(34cqw, 31.28svh, 265px)) + 45px);
+  left: 0;
+  width: 100%;
+  margin: 0;
+}
+
+.auth-premium--recovery .auth-premium-footer--art {
+  top: calc(50% + var(--pill-bottom-offset, min(34cqw, 31.28svh, 265px)) + 48px);
 }
 
 @media (min-width: 768px) {
@@ -613,5 +675,162 @@ main header.border-b, main > div > div.border-b:first-child {
 
   .auth-premium-card {
     padding: 1.2rem;
+  }
+}
+
+.auth-apple-mark {
+  display: block;
+  flex: none;
+  width: 18px;
+  height: 18px;
+  object-fit: contain;
+  filter: brightness(0) invert(1);
+}
+
+@media (min-width: 861px) {
+  .auth-premium--signup .auth-premium-layout {
+    row-gap: 0.75rem;
+    padding-bottom: 0;
+  }
+
+  .auth-premium--signup .auth-premium-art {
+    align-self: start;
+    height: 100svh;
+    min-height: 100svh;
+  }
+
+  .auth-premium--signup .auth-premium-content {
+    align-self: start;
+  }
+
+  .auth-premium--signup .auth-premium-card {
+    padding-block: 1rem;
+  }
+
+  .auth-premium--signup .auth-premium-eyebrow {
+    margin-bottom: 0.25rem;
+  }
+
+  .auth-premium--signup .auth-premium-card label.mb-2 {
+    margin-bottom: 0.25rem;
+  }
+
+  .auth-premium--signup .auth-premium-card > div > div.mb-5 {
+    margin-bottom: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .auth-divider {
+    margin-block: 0.375rem;
+  }
+
+  .auth-premium--signup .auth-premium-card form.space-y-4 > :not(:first-child) {
+    margin-top: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-5 {
+    margin-top: 0.5rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-6.pt-5 {
+    margin-top: 0.5rem;
+    padding-top: 0.5rem;
+  }
+
+}
+
+@media (min-width: 861px) and (max-height: 850px) {
+  .auth-premium--signup .auth-premium-card {
+    padding-block: 0.75rem;
+  }
+
+  .auth-premium--signup .auth-premium-card .mt-6.pt-5 {
+    margin-top: 0.375rem;
+    padding-top: 0.375rem;
+  }
+}
+
+.auth-premium--recovery .auth-premium-layout {
+  position: relative;
+  display: grid;
+  grid-template-areas: none;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  min-height: 100vh;
+  min-height: 100svh;
+  padding: clamp(6rem, 12vh, 8rem) clamp(1rem, 4vw, 4.5rem) 2rem;
+}
+
+.auth-premium--recovery .auth-premium-brand {
+  position: absolute;
+  top: clamp(1.25rem, 4vw, 4.5rem);
+  left: clamp(1rem, 4vw, 4.5rem);
+  padding: 0;
+}
+
+.auth-premium--recovery .auth-premium-art {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  grid-area: auto;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  margin: 0;
+  transform: none;
+}
+
+.auth-premium--recovery .auth-premium-iframe {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: min(100%, 58rem);
+  height: min(100svh, 58rem);
+  transform: translate(-50%, -50%);
+}
+
+.auth-premium--recovery .auth-premium-content {
+  position: relative;
+  grid-area: auto;
+  align-self: center;
+  justify-self: center;
+  width: min(100%, 31rem);
+  max-width: 31rem;
+  margin: 0;
+}
+
+.auth-premium--recovery .auth-premium-eyebrow,
+.auth-premium--recovery .auth-premium-footer--art {
+  display: none;
+}
+
+@media (max-width: 860px) {
+  .auth-premium--recovery .auth-premium-layout {
+    grid-template-areas: none;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    padding: 6rem 1rem 2rem;
+  }
+
+  .auth-premium--recovery .auth-premium-brand {
+    top: 1.1rem;
+    left: 1rem;
+  }
+
+  .auth-premium--recovery .auth-premium-art {
+    height: 100%;
+    min-height: 0;
+    margin: 0;
+  }
+
+  .auth-premium--recovery .auth-premium-iframe {
+    width: min(230vw, 58rem);
+    height: min(100svh, 58rem);
+  }
+
+  .auth-premium--recovery .auth-premium-content {
+    align-self: center;
+    justify-self: center;
+    max-width: 31rem;
+    margin: 0;
   }
 }
