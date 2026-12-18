@@ -4,6 +4,15 @@ import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
 
+// Vite adds this environment variable to allowedHosts; keep one exact fallback for this sandbox when it is absent.
+const additionalPreviewHosts = (process.env.__VITE_ADDITIONAL_SERVER_ALLOWED_HOSTS ?? '')
+  .split(',')
+  .map((host) => host.trim())
+  .filter(Boolean);
+const previewHostFallback = additionalPreviewHosts.length
+  ? []
+  : ['sb-2hv37w1rq162.vercel.run'];
+
 export default defineConfig(() => {
   return {
     plugins: [
@@ -36,13 +45,7 @@ export default defineConfig(() => {
     server: {
       allowedHosts: [
         'connect-github-to-chat-ledgerfx-trading-jou-ca398646eb37f205.v0.build',
-        'sb-74uiu9di9fvx.vercel.run',
-        'sb-5lgve29juemg.vercel.run',
-        'sb-72qrvpwv9glr.vercel.run',
-        'sb-4axmcvxc6tcb.vercel.run',
-        'sb-4m16cqs08mbe.vercel.run',
-        'sb-54l580ucv39u.vercel.run',
-        'sb-2hv37w1rq162.vercel.run',
+        ...previewHostFallback,
       ],
       // HMR is disabled in AI Studio via DISABLE_HMR env var.
       // Do not modify—file watching is disabled to prevent flickering during agent edits.
