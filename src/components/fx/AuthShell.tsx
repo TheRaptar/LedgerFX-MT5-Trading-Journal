@@ -81,7 +81,7 @@ function ClassicAuthShell({ children }: { children: React.ReactNode }) {
   );
 }
 
-function PremiumSignInShell({ children }: { children: React.ReactNode }) {
+function PremiumAuthShell({ children, ariaLabel, footerInArt }: { children: React.ReactNode; ariaLabel: string; footerInArt: boolean }) {
   const lite = useLite();
 
   function makePillTransparent(event: React.SyntheticEvent<HTMLIFrameElement>) {
@@ -121,9 +121,10 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
             loading="eager"
             onLoad={makePillTransparent}
           />
+          {footerInArt && <p className="auth-premium-footer auth-premium-footer--art">Discipline is the real edge.</p>}
         </div>
 
-        <section className="auth-premium-content" aria-label="Sign in">
+        <section className="auth-premium-content" aria-label={ariaLabel}>
           <p className="auth-premium-eyebrow font-mono">YOUR TRADING WORKSPACE</p>
           <m.div
             initial={lite ? false : { opacity: 0, y: 16 }}
@@ -133,16 +134,16 @@ function PremiumSignInShell({ children }: { children: React.ReactNode }) {
           >
             {children}
           </m.div>
-          <p className="auth-premium-footer">Discipline is the real edge.</p>
+          {!footerInArt && <p className="auth-premium-footer">Discipline is the real edge.</p>}
         </section>
       </div>
     </main>
   );
 }
 
-/** Reuses the original account layout outside of the sign-in view. */
-export function AuthShell({ children, immersive = false }: { children: React.ReactNode; immersive?: boolean }) {
+/** Reuses the original account layout across sign-in and account creation. */
+export function AuthShell({ children, immersive = false, ariaLabel = 'Sign in', footerInArt = false }: { children: React.ReactNode; immersive?: boolean; ariaLabel?: string; footerInArt?: boolean }) {
   return immersive
-    ? <PremiumSignInShell>{children}</PremiumSignInShell>
+    ? <PremiumAuthShell ariaLabel={ariaLabel} footerInArt={footerInArt}>{children}</PremiumAuthShell>
     : <ClassicAuthShell>{children}</ClassicAuthShell>;
 }

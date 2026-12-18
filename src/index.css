@@ -587,6 +587,13 @@ main header.border-b, main > div > div.border-b:first-child {
   text-align: center;
 }
 
+.auth-premium-footer--art {
+  position: absolute;
+  top: 77%;
+  left: 0;
+  width: 100%;
+}
+
 @media (min-width: 768px) {
   .auth-premium-brand {
     align-items: center;
@@ -626,6 +633,10 @@ main header.border-b, main > div > div.border-b:first-child {
     height: clamp(16rem, 40svh, 22rem);
     margin-inline: -0.5rem;
     transform: none;
+  }
+
+  .auth-premium-footer--art {
+    top: 73%;
   }
 
   .auth-premium-iframe {

@@ -160,21 +160,80 @@ function Field(props: React.InputHTMLAttributes<HTMLInputElement> & { label: str
     <div>
       <label htmlFor={id} className={labelCls}>{label}</label>
       <input id={id} {...rest} className={inputCls} />
-      {hint && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">{hint}</p>}
+      {hint && <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400 mt-1">{hint}</p>}
     </div>
   );
 }
 
-function GoogleAuthButton({ label }: { label: string }) {
+type SignupPasswordFieldProps = {
+  id: string;
+  label: string;
+  value: string;
+  onChange: React.ChangeEventHandler<HTMLInputElement>;
+  visible: boolean;
+  onToggle: () => void;
+  hint?: string;
+  error?: string;
+};
+
+function SignupPasswordField({ id, label, value, onChange, visible, onToggle, hint, error }: SignupPasswordFieldProps) {
+  return (
+    <div>
+      <label htmlFor={id} className={labelCls}>{label}</label>
+      <div className="relative">
+        <input
+          id={id}
+          type={visible ? 'text' : 'password'}
+          value={value}
+          onChange={onChange}
+          autoComplete="new-password"
+          required
+          minLength={10}
+          aria-invalid={Boolean(error)}
+          aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
+          className={`${inputCls} pr-10`}
+        />
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-label={`${visible ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
+          className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+        >
+          {visible ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+        </button>
+      </div>
+      {error ? (
+        <p id={`${id}-error`} role="alert" className="mt-1 text-xs leading-relaxed text-red-700 dark:text-red-400">{error}</p>
+      ) : hint ? (
+        <p id={`${id}-hint`} className="mt-1 text-xs leading-relaxed text-slate-500 dark:text-slate-400">{hint}</p>
+      ) : null}
+    </div>
+  );
+}
+
+function GoogleAuthButton({ label, compact = false }: { label: string; compact?: boolean }) {
   return (
     <button
       type="button"
       disabled
       title="Google authentication is unavailable until its provider is connected."
-      className="auth-provider-button w-full flex items-center justify-center gap-3 rounded-xl border border-slate-300 bg-white/90 px-4 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+      className={`auth-provider-button w-full flex min-w-0 items-center justify-center rounded-xl border border-slate-300 bg-white/90 py-3 font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70 ${compact ? 'gap-1.5 px-2 text-sm' : 'gap-3 px-4 text-sm'}`}
     >
-      <img src="/google-logo.svg" alt="" aria-hidden="true" width={20} height={20} />
-      <span>{label}</span>
+      <img src="/google-logo.svg" alt="" aria-hidden="true" width={compact ? 18 : 20} height={compact ? 18 : 20} />
+      <span className="min-w-0 text-center leading-tight">{label}</span>
+    </button>
+  );
+}
+
+function AppleAuthButton() {
+  return (
+    <button
+      type="button"
+      disabled
+      title="Apple authentication is unavailable until its provider is connected."
+      className="auth-provider-button w-full flex items-center justify-center rounded-xl border border-slate-300 bg-white/90 px-3 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+    >
+      Sign up with Apple
     </button>
   );
 }
@@ -186,46 +245,6 @@ function AuthDivider() {
       <span>or continue with email</span>
       <span className="auth-divider-line h-px flex-1 bg-slate-200 dark:bg-slate-700" aria-hidden="true" />
     </div>
-  );
-}
-
-function EmailVerificationPreview() {
-  return (
-    <details className="auth-verification-preview rounded-xl border border-slate-200 bg-slate-50/70 p-4 dark:border-slate-700 dark:bg-slate-950/40">
-      <summary className="cursor-pointer text-sm font-medium text-slate-800 dark:text-slate-200">
-        <span className="ml-1">Email verification</span>
-        <span className="ml-2 text-xs font-normal text-slate-500 dark:text-slate-400">Not connected</span>
-      </summary>
-      <p className="mt-3 text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-        Verification actions are disabled until email delivery is connected.
-      </p>
-      <fieldset disabled className="mt-3 min-w-0 space-y-3">
-        <legend className="mb-2 text-sm font-medium text-slate-800 dark:text-slate-200">Enter the six-digit code</legend>
-        <div className="grid grid-cols-6 gap-2">
-          {Array.from({ length: 6 }, (_, index) => (
-            <input
-              key={index}
-              type="text"
-              inputMode="numeric"
-              autoComplete={index === 0 ? 'one-time-code' : 'off'}
-              maxLength={1}
-              pattern="[0-9]"
-              aria-label={`Verification digit ${index + 1}`}
-              disabled
-              className={`${inputCls} auth-verification-input`}
-            />
-          ))}
-        </div>
-        <div className="flex flex-wrap gap-2">
-          <button type="button" disabled className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400">
-            Verify email
-          </button>
-          <button type="button" disabled className="rounded-lg border border-slate-300 px-3 py-2 text-xs font-medium text-slate-500 disabled:cursor-not-allowed disabled:opacity-60 dark:border-slate-700 dark:text-slate-400">
-            Resend code
-          </button>
-        </div>
-      </fieldset>
-    </details>
   );
 }
 
@@ -276,10 +295,14 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const [mode, setMode] = useState<Mode>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
+  const [referralCode, setReferralCode] = useState('');
+  const [termsAccepted, setTermsAccepted] = useState(false);
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
   const [legacyPassword, setLegacyPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
+  const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
@@ -289,11 +312,24 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
     setMode(m);
     setError(null);
     setNotice(null);
+    setConfirmPassword('');
+    setReferralCode('');
+    setTermsAccepted(false);
+    setShowPw(false);
+    setShowConfirmPw(false);
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
+    if (mode === 'create' && password !== confirmPassword) {
+      setError('Passwords do not match.');
+      return;
+    }
+    if (mode === 'create' && !termsAccepted) {
+      setError('Please agree to the Terms of Service and Privacy Policy.');
+      return;
+    }
     setBusy(true);
     try {
       if (mode === 'signin') {
@@ -301,7 +337,11 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
         onAuthenticated();
       } else if (mode === 'create') {
         const r = await api.register({
-          email, password, displayName,
+          email,
+          password,
+          displayName,
+          referralCode: referralCode.trim() || undefined,
+          termsAccepted,
           ...(legacyPassword ? { vaultPassword: legacyPassword } : {}),
         });
         if (r.recoveryCode) setNewCode(r.recoveryCode);
@@ -312,6 +352,9 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
         setNotice('Password changed. Here is your new recovery code; the old one no longer works.');
       }
       setPassword('');
+      setConfirmPassword('');
+      setReferralCode('');
+      setTermsAccepted(false);
       setLegacyPassword('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
@@ -320,11 +363,12 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
     }
   }
 
-  const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account' : 'Reset your password';
+  const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account.' : 'Reset your password';
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
+  const passwordsDoNotMatch = mode === 'create' && confirmPassword.length > 0 && password !== confirmPassword;
 
   return (
-    <AuthShell immersive={mode === 'signin'}>
+    <AuthShell immersive={mode === 'signin' || mode === 'create'} ariaLabel={mode === 'create' ? 'Create an account' : 'Sign in'} footerInArt={mode === 'create'}>
       <div>
 
         {newCode ? (
@@ -335,22 +379,29 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
         ) : (
           <>
             <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-50 text-balance">{title}</h1>
-            <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 mb-5 leading-relaxed">
-              {mode === 'create'
-                ? 'Track every MT5 account in one private journal. Your data and broker logins are kept separate from every other user.'
-                : mode === 'recover'
+            {mode !== 'create' && (
+              <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 mb-5 leading-relaxed">
+                {mode === 'recover'
                   ? 'Enter the recovery code you saved when you created your account.'
                   : 'Track your trades. Refine your edge.'}
-            </p>
+              </p>
+            )}
             {mode !== 'recover' && (
               <div className="mb-5">
-                <GoogleAuthButton label={mode === 'create' ? 'Sign up with Google' : 'Continue with Google'} />
+                {mode === 'create' ? (
+                  <div className="grid grid-cols-2 gap-3">
+                    <GoogleAuthButton label="Sign up with Google" compact />
+                    <AppleAuthButton />
+                  </div>
+                ) : (
+                  <GoogleAuthButton label="Continue with Google" />
+                )}
                 <AuthDivider />
               </div>
             )}
             <form onSubmit={submit} className="space-y-4">
               {mode === 'create' && (
-                <Field id="lfx-name" label="Name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" required maxLength={60} />
+                <Field id="lfx-name" label="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" required maxLength={60} />
               )}
               {mode === 'recover' && (
                   <div className="space-y-2">
@@ -372,34 +423,60 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                     </p>
                   </div>
                 )}
-                <Field id="lfx-email" label="Email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+                <Field id="lfx-email" label={mode === 'create' ? 'Email address' : 'Email'} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
               {mode === 'recover' && (
                 <Field id="lfx-code" label="Recovery code" value={recoveryCodeInput} onChange={(e) => setRecoveryCodeInput(e.target.value)} autoComplete="off" required />
               )}
-              <div>
-                <label htmlFor="lfx-password" className={labelCls}>{mode === 'recover' ? 'New password' : 'Password'}</label>
-                <div className="relative">
-                  <input
+              {mode === 'create' ? (
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <SignupPasswordField
                     id="lfx-password"
-                    type={showPw ? 'text' : 'password'}
+                    label="Password"
                     value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
-                    required
-                    minLength={mode === 'signin' ? undefined : 10}
-                    className={`${inputCls} pr-10`}
+                    onChange={(e) => { setPassword(e.target.value); setError(null); }}
+                    visible={showPw}
+                    onToggle={() => setShowPw((value) => !value)}
+                    hint="At least 10 characters."
                   />
-                  <button
-                    type="button"
-                    onClick={() => setShowPw((v) => !v)}
-                    aria-label={showPw ? 'Hide password' : 'Show password'}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
-                  >
-                    {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                  </button>
+                  <SignupPasswordField
+                    id="lfx-password-confirm"
+                    label="Confirm password"
+                    value={confirmPassword}
+                    onChange={(e) => { setConfirmPassword(e.target.value); setError(null); }}
+                    visible={showConfirmPw}
+                    onToggle={() => setShowConfirmPw((value) => !value)}
+                    error={passwordsDoNotMatch ? 'Passwords do not match.' : undefined}
+                  />
                 </div>
-                {mode !== 'signin' && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">At least 10 characters.</p>}
-              </div>
+              ) : (
+                <div>
+                  <label htmlFor="lfx-password" className={labelCls}>{mode === 'recover' ? 'New password' : 'Password'}</label>
+                  <div className="relative">
+                    <input
+                      id="lfx-password"
+                      type={showPw ? 'text' : 'password'}
+                      value={password}
+                      onChange={(e) => setPassword(e.target.value)}
+                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                      required
+                      minLength={mode === 'signin' ? undefined : 10}
+                      className={`${inputCls} pr-10`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowPw((v) => !v)}
+                      aria-label={showPw ? 'Hide password' : 'Show password'}
+                      className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-slate-500 hover:text-slate-800 dark:text-slate-400 dark:hover:text-slate-200"
+                    >
+                      {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                    </button>
+                  </div>
+                  {mode !== 'signin' && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">At least 10 characters.</p>}
+                </div>
+              )}
+              {mode === 'create' && (
+                <Field id="lfx-referral" label="Referral code (optional)" value={referralCode} onChange={(e) => setReferralCode(e.target.value)} autoComplete="off" maxLength={40} />
+              )}
               {mode === 'create' && status.legacyJournalAvailable && (
                 <Field
                   id="lfx-legacy"
@@ -411,7 +488,25 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   autoComplete="off"
                 />
               )}
-              {error && (
+              {mode === 'create' && (
+                <label htmlFor="lfx-terms" className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
+                  <input
+                    id="lfx-terms"
+                    type="checkbox"
+                    checked={termsAccepted}
+                    onChange={(e) => setTermsAccepted(e.target.checked)}
+                    required
+                    className="mt-1 size-4 shrink-0 accent-orchid-300"
+                  />
+                  <span>
+                    I agree to the{' '}
+                    <a href="/terms" className="text-orchid-300 underline-offset-4 hover:underline">Terms of Service</a>
+                    {' '}and{' '}
+                    <a href="/privacy" className="text-orchid-300 underline-offset-4 hover:underline">Privacy Policy</a>.
+                  </span>
+                </label>
+              )}
+              {error && error !== 'Passwords do not match.' && (
                 <div role="alert" className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5">{error}</div>
               )}
               <button
@@ -423,17 +518,7 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </form>
-            {mode === 'create' && (
-              <div className="mt-4 space-y-4">
-                <EmailVerificationPreview />
-                <p className="flex items-center justify-center gap-2 text-xs text-slate-500 dark:text-slate-400" aria-label="Legal links">
-                  <a href="/terms" className="text-blue-700 underline-offset-4 hover:underline dark:text-blue-400">Terms of Service</a>
-                  <span aria-hidden="true">·</span>
-                  <a href="/privacy" className="text-blue-700 underline-offset-4 hover:underline dark:text-blue-400">Privacy Policy</a>
-                </p>
-              </div>
-            )}
-            <div className="mt-5 flex flex-wrap items-center justify-between gap-2 text-sm">
+            <div className={`mt-5 flex flex-wrap items-center gap-2 text-sm ${mode === 'create' ? 'justify-center' : 'justify-between'}`}>
               {mode === 'signin' ? (
                 <>
                   {canRegister ? (
@@ -441,6 +526,11 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   ) : (<span className="text-slate-500 text-xs">Sign-ups are closed on this server.</span>)}
                   <button type="button" onClick={() => switchMode('recover')} className="text-slate-600 dark:text-slate-400 hover:underline">Forgot password?</button>
                 </>
+              ) : mode === 'create' ? (
+                <p className="text-center text-slate-400">
+                  Already have an account?{' '}
+                  <button type="button" onClick={() => switchMode('signin')} className="text-orchid-300 hover:underline">Sign in</button>
+                </p>
               ) : (
                 <button type="button" onClick={() => switchMode('signin')} className="text-blue-700 dark:text-blue-400 hover:underline">Back to sign in</button>
               )}
