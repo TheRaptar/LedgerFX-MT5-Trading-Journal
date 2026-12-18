@@ -134,7 +134,7 @@ export const api = {
   logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   // ---- multi-user accounts ----
-  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string; referralCode?: string; termsAccepted?: boolean }) =>
+  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string; turnstileToken?: string }) =>
     apiRequest<{ user: { email: string; displayName: string }; recoveryCode?: string; claimedExistingJournal: boolean }>(
       '/api/auth/register',
       { method: 'POST', body: JSON.stringify(body) },

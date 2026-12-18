@@ -113,7 +113,7 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow }: 
             <iframe
               className="pointer-events-none h-11 w-11 shrink-0 border-0 bg-transparent"
               src="/currencyfied-mini-pill.html"
-              title="Animated CurrencyFied 3D pill logo"
+              title="Animated Currencyfied 3D pill logo"
               width={44}
               height={44}
               tabIndex={-1}
@@ -131,7 +131,7 @@ function PremiumSignInShell({ children, ariaLabel, footerInArt, recoveryFlow }: 
           <iframe
             className="auth-premium-iframe"
             src="/ledgerfx-3d-pill.html?embedded=1"
-            title="Interactive 3D LedgerFX currency pill. Drag to rotate it."
+            title="Interactive 3D Currencyfied purple pill. Drag to rotate it."
             loading="eager"
             onLoad={makePillTransparent}
           />

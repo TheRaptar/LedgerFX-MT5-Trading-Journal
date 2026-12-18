@@ -98,8 +98,9 @@ export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () =>
           <>
             <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password</h1>
             <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-400">
-              Enter your registered email address to receive a password reset link.
+              Enter your registered email address to preview the unfinished reset flow.
             </p>
+            <PreviewNotice>Email password recovery is unavailable. This development preview will not send email or change your password.</PreviewNotice>
             <form onSubmit={requestResetLink} className="flex flex-col gap-4">
               <div>
                 <label htmlFor="recovery-email" className={labelClassName}>Email address</label>
@@ -132,9 +133,9 @@ export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () =>
             <div className="mb-5 grid size-12 place-items-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
               <CheckCircle2 className="size-5" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Check your inbox</h1>
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Email reset preview</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-400">
-              A password reset link is on its way to{' '}
+              If email recovery were connected, a reset link would be sent to{' '}
               <span className="break-all font-medium text-slate-100">{email}</span>.
             </p>
             <p className="mt-3 text-sm leading-relaxed text-slate-400">
@@ -254,9 +255,9 @@ export function PasswordRecoveryFlow({ onBackToSignIn }: { onBackToSignIn: () =>
             <div className="mx-auto mb-5 grid size-14 place-items-center rounded-2xl border border-emerald-400/25 bg-emerald-400/10 text-emerald-300">
               <CheckCircle2 className="size-6" aria-hidden="true" />
             </div>
-            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Password updated</h1>
+            <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Password reset preview</h1>
             <p className="mt-2 text-sm leading-relaxed text-slate-300">
-              Your password has been updated. You can now sign in with your new password.
+              Email password recovery is not connected yet. This preview does not change your password.
             </p>
             <PreviewNotice>{notice ?? 'Development preview only — no password was changed.'}</PreviewNotice>
             <button type="button" onClick={onBackToSignIn} className={`${primaryButtonClassName} mt-6`}>
