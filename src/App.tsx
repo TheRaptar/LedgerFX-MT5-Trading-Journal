@@ -43,6 +43,8 @@ import {
   type AuthStatusResponse,
 } from './lib/api.ts';
 import { AuthGate } from './components/AuthGate.tsx';
+import { forgetInitialEmailAuthLink, initialEmailAuthLink, PasswordRecoveryFlow, readEmailAuthLink } from './components/PasswordRecoveryFlow.tsx';
+import { VerifyEmailFlow } from './components/VerifyEmailFlow.tsx';
 import { EMPTY_FILTERS } from './components/FilterBar.tsx';
 import { TradeDetailDrawer } from './components/TradeDetailDrawer.tsx';
 import { ReflectionPrompt } from './components/ReflectionPrompt.tsx';
@@ -107,6 +109,10 @@ function readTabFromHash(): NavKey {
 }
 
 export default function App() {
+  const [emailAuthLink, setEmailAuthLink] = useState(() => initialEmailAuthLink);
+  useEffect(forgetInitialEmailAuthLink, []);
+  const [emailLinkSequence, setEmailLinkSequence] = useState(0);
+  const [preferRecoveryCode, setPreferRecoveryCode] = useState(false);
   const [authStatus, setAuthStatus] = useState<AuthStatusResponse | null>(null);
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [data, setData] = useState<BootstrapPayload | null>(null);
@@ -141,7 +147,15 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    const onHash = () => setActiveTab(readTabFromHash());
+    const onHash = () => {
+      const link = readEmailAuthLink();
+      if (link) {
+        setEmailAuthLink(link);
+        setEmailLinkSequence((n) => n + 1);
+      } else {
+        setActiveTab(readTabFromHash());
+      }
+    };
     window.addEventListener('hashchange', onHash);
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
@@ -217,10 +231,10 @@ export default function App() {
   }, [checkAuth]);
 
   useEffect(() => {
-    if (isUnlocked && !data) {
+    if (isUnlocked && !data && (!emailAuthLink || !authStatus?.multiUser)) {
       loadBootstrap();
     }
-  }, [isUnlocked, data, loadBootstrap]);
+  }, [isUnlocked, data, emailAuthLink, authStatus?.multiUser, loadBootstrap]);
 
   // While a managed account is being verified or synced, check every 15 seconds so the status updates itself.
   const hasPendingManagedSync = Boolean(
@@ -581,14 +595,45 @@ export default function App() {
     );
   }
 
+  if (authStatus.multiUser && emailAuthLink?.kind === 'reset') {
+    return (
+      <PasswordRecoveryFlow
+        key={emailLinkSequence} emailEnabled={Boolean(authStatus.auth?.emailRecovery)} resetToken={emailAuthLink.token}
+        onBackToSignIn={() => { setEmailAuthLink(null); void checkAuth(); }}
+        onResetComplete={() => {
+          setEmailAuthLink(null);
+          setIsUnlocked(false);
+          setData(null);
+          void checkAuth();
+        }}
+        onUseRecoveryCode={() => {
+          setPreferRecoveryCode(true);
+          setEmailAuthLink(null);
+          if (isUnlocked) void handleLockSession();
+        }}
+      />
+    );
+  }
+
+  if (authStatus.multiUser && isUnlocked && emailAuthLink?.kind === 'verify') {
+    return (
+      <VerifyEmailFlow key={emailLinkSequence} token={emailAuthLink.token}
+        onExit={() => { setEmailAuthLink(null); void checkAuth(); }}
+        onSignInAgain={() => { void handleLockSession(); }}
+      />
+    );
+  }
+
   if (!isUnlocked) {
     return (
       <AuthGate
         status={authStatus}
+        preferRecoveryCode={preferRecoveryCode}
+        verificationPending={emailAuthLink?.kind === 'verify'}
         onAuthenticated={() => {
+          setPreferRecoveryCode(false);
           setIsUnlocked(true);
           void api.getAuthStatus().then(setAuthStatus).catch(() => undefined);
-          loadBootstrap();
         }}
       />
     );

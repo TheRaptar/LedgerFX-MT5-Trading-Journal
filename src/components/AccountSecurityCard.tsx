@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { api } from '../lib/api.ts';
 
 interface Props {
-  user: { email: string; displayName: string };
+  user: { email: string; displayName: string; emailVerified?: boolean };
   /** Called after the session ends (password change signs every device out; deletion removes the account). */
   onSignedOut: () => void;
 }
@@ -17,6 +17,19 @@ export function AccountSecurityCard({ user, onSignedOut }: Props) {
   const [busy, setBusy] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [deletePw, setDeletePw] = useState('');
+
+  async function requestVerification() {
+    setMsg(null);
+    setBusy(true);
+    try {
+      await api.requestEmailVerification();
+      setMsg({ kind: 'ok', text: 'Check your inbox for a verification link. If you already requested one, the earlier link may still be valid.' });
+    } catch (err) {
+      setMsg({ kind: 'err', text: err instanceof Error ? err.message : 'Could not request a verification link.' });
+    } finally {
+      setBusy(false);
+    }
+  }
 
   async function change(e: React.FormEvent) {
     e.preventDefault();
@@ -54,6 +67,15 @@ export function AccountSecurityCard({ user, onSignedOut }: Props) {
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">Signed in as <span className="font-medium text-slate-700 dark:text-slate-200">{user.displayName}</span> ({user.email}).</p>
       </div>
 
+      {user.emailVerified === false && (
+        <div className="space-y-2">
+          <p className="text-xs text-slate-500 dark:text-slate-400">Verify your email to enable email password recovery.</p>
+          <button type="button" disabled={busy} onClick={() => void requestVerification()} className="px-4 py-2 text-xs font-medium rounded-md border border-slate-300 dark:border-slate-700 disabled:opacity-60">Send verification link</button>
+        </div>
+      )}
+      {user.emailVerified === true && <p className="text-xs text-slate-500 dark:text-slate-400">Email verified for password recovery.</p>}
+
+      <p className="text-xs text-slate-500 dark:text-slate-400">Signed up with Google or Apple? You can set a CurrencyFied password from “Forgot password?” after signing out.</p>
       <form onSubmit={change} className="grid sm:grid-cols-2 gap-3 items-end">
         <div>
           <label htmlFor="cur-pw" className="block text-xs font-medium text-slate-700 dark:text-slate-300 mb-1">Current password</label>

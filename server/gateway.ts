@@ -1,5 +1,7 @@
 import crypto from 'node:crypto';
 import { hashPassword, timingSafeStringEqual, verifyPassword } from './crypto.ts';
+import { oauthAuthorizationUrl, exchangeOAuthCode, type OAuthClient, type OAuthProvider } from './oauth.ts';
+import { isAuthMailbox, resetEmailFromEnv, sendResetEmail, sendVerificationEmail, type ResetEmailConfig } from './resetEmail.ts';
 import type { RegistryOpName } from './registry.ts';
 import { MASTER_CONSENT_TEXT, MASTER_CONSENT_VERSION, type UserOpName } from './userStore.ts';
 import { searchServers, detectServer } from '../src/shared/mt5Servers.ts';
@@ -11,6 +13,8 @@ import { searchServers, detectServer } from '../src/shared/mt5Servers.ts';
 export interface GatewayRequest {
   method: string;
   path: string;
+  query?: URLSearchParams;
+  defer?: (work: Promise<unknown>) => void;
   headers: Record<string, string | undefined>;
   body: any;
   ip?: string;
@@ -37,15 +41,58 @@ export interface GatewayConfig {
   /** Separate, more powerful token that only the backup job holds (export/restore of every user). Unset = backup API disabled. */
   backupToken?: string;
   turnstileSecret?: string;
+  turnstileSiteKey?: string;
   registrationOpen?: boolean;
+  termsUrl?: string;
+  privacyUrl?: string;
+  publicAppOrigin?: string;
+  oauth?: Partial<Record<OAuthProvider, OAuthClient>>;
+  resetEmail?: ResetEmailConfig;
   /** Sign-ups allowed per network address per hour (default 5). */
   registerLimitPerHour?: number;
   fetchImpl?: typeof fetch;
 }
 
+function httpsUrl(raw: unknown, originOnly = false): string | undefined {
+  if (typeof raw !== 'string') return undefined;
+  try {
+    const u = new URL(raw);
+    if (u.protocol !== 'https:' || u.username || u.password || u.search || u.hash || (originOnly && u.pathname !== '/')) return undefined;
+    return originOnly ? u.origin : u.href;
+  } catch { return undefined; }
+}
+
+export function authConfigFromEnv(env: Record<string, unknown>) {
+  const str = (key: string) => typeof env[key] === 'string' ? (env[key] as string).trim() || undefined : undefined;
+  const oauth: Partial<Record<OAuthProvider, OAuthClient>> = {};
+  for (const provider of ['google', 'apple'] as const) {
+    const id = str(`${provider.toUpperCase()}_OAUTH_CLIENT_ID`);
+    const secret = str(`${provider.toUpperCase()}_OAUTH_CLIENT_SECRET`);
+    if (id && secret) oauth[provider] = { clientId: id, clientSecret: secret };
+  }
+  return {
+    registrationOpen: env.REGISTRATION_OPEN === 'true',
+    termsUrl: str('AUTH_TERMS_URL'),
+    privacyUrl: str('AUTH_PRIVACY_URL'),
+    publicAppOrigin: str('PUBLIC_APP_ORIGIN'),
+    turnstileSiteKey: str('TURNSTILE_SITE_KEY'),
+    oauth,
+    resetEmail: resetEmailFromEnv(env),
+  };
+}
+
 export const COOKIE_NAME = 'lfx_session';
 const STORE_RE = /^[A-Za-z0-9_-]{1,80}$/;
-const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const FLOW_COOKIE = '__Host-lfx_oauth';
+const SECRET_RE = /^[A-Za-z0-9_-]{43}$/;
+const FLOW_TTL = 10 * 60_000;
+const HOUR = 60 * 60_000;
+const randomSecret = () => crypto.randomBytes(32).toString('base64url');
+const digest = (value: string) => crypto.createHash('sha256').update(value).digest('base64url');
+type ProviderFlow = { provider: OAuthProvider; intent: 'signin' | 'signup'; nonce: string; verifier: string; policyId: string };
+type PendingSignup = { identity: string; email: string; policyId: string; provider: OAuthProvider; emailVerified: boolean };
+type EmailPurpose = 'reset' | 'verify';
+
 
 class Limiter {
   private hits = new Map<string, { n: number; until: number; windowStart: number }>();
@@ -71,7 +118,7 @@ const json = (status: number, body: unknown, headers?: Record<string, string>): 
 
 export function normaliseEmail(raw: unknown): string | null {
   const e = typeof raw === 'string' ? raw.trim().toLowerCase() : '';
-  return e.length <= 254 && EMAIL_RE.test(e) ? e : null;
+  return isAuthMailbox(e) ? e : null;
 }
 
 export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
@@ -79,10 +126,69 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     throw new Error('SESSION_SIGNING_SECRET must be at least 32 characters (use `openssl rand -base64 48`).');
   }
   const loginLimiter = new Limiter(5, 15 * 60_000, 15 * 60_000);
-  const registerLimiter = new Limiter(cfg.registerLimitPerHour ?? 5, 60 * 60_000, 60 * 60_000);
   const workerLimiter = new Limiter(8, 10 * 60_000, 15 * 60_000);
   const recoverLimiter = new Limiter(5, 60 * 60_000, 60 * 60_000);
   const doFetch = cfg.fetchImpl ?? fetch;
+  const termsUrl = httpsUrl(cfg.termsUrl);
+  const privacyUrl = httpsUrl(cfg.privacyUrl);
+  const policy = termsUrl && privacyUrl && termsUrl !== privacyUrl ? { termsUrl, privacyUrl } : undefined;
+  const registrationOpen = cfg.registrationOpen === true && Boolean(policy) &&
+    (!cfg.turnstileSecret || Boolean(cfg.turnstileSiteKey));
+  const policyId = policy ? digest(JSON.stringify(policy)) : '';
+  const appOrigin = httpsUrl(cfg.publicAppOrigin, true);
+  const providers = appOrigin ? cfg.oauth ?? {} : {};
+  const emailConfig = appOrigin ? cfg.resetEmail : undefined;
+  const rate = (kind: string, value: string, max: number, ms = HOUR): Promise<boolean> =>
+    host.registry('authQuota', kind + ':' + digest(value), max, ms);
+  const validPassword = (pw: unknown): pw is string => typeof pw === 'string' && pw.length >= 10 && pw.length <= 128;
+  const acceptedPolicy = (body: any) => policy && body?.policyAccepted === true &&
+    body.termsUrl === policy.termsUrl && body.privacyUrl === policy.privacyUrl;
+  const callbackUri = (provider: OAuthProvider) => `${appOrigin}/api/auth/oauth/${provider}/callback`;
+  const flowCookie = (secret: string) =>
+    `${FLOW_COOKIE}=${secret}; Path=/; HttpOnly; Secure; SameSite=None; Max-Age=${FLOW_TTL / 1000}`;
+  const cookieValue = (headers: GatewayRequest['headers'], name: string): string | undefined => {
+    const values = (headers.cookie ?? '').split(';').map((item) => item.trim()).filter((item) => item.startsWith(name + '='));
+    return values.length === 1 ? values[0].slice(name.length + 1) : undefined;
+  };
+  const providerFor = (raw: unknown): OAuthProvider | undefined => raw === 'google' || raw === 'apple' ? raw : undefined;
+  const signed = (data: string): string => crypto.createHmac('sha256', cfg.sessionSecret).update(data).digest('base64url');
+  const emailToken = (purpose: EmailPurpose, store: string): string => {
+    const data = `${store}.${randomSecret()}`;
+    return `${data}.${signed(`email|${purpose}|${data}`)}`;
+  };
+  function verifiedEmailToken(purpose: EmailPurpose, token: unknown): { store: string; hash: string } | null {
+    if (typeof token !== 'string' || token.length > 168) return null;
+    const parts = token.split('.');
+    const [store, value, mac] = parts;
+    if (parts.length !== 3 || !STORE_RE.test(store) || !SECRET_RE.test(value) ||
+      !SECRET_RE.test(mac) || !timingSafeStringEqual(mac, signed(`email|${purpose}|${store}.${value}`))) return null;
+    return { store, hash: digest(token) };
+  }
+  function redirectAuth(result = '', headers: Record<string, string> = {}): GatewayResponse {
+    return json(303, {}, { Location: '/' + result, 'Referrer-Policy': 'no-referrer', ...headers });
+  }
+  function emailWork(req: GatewayRequest, purpose: EmailPurpose, email: string, store: string): Promise<void> {
+    if (!emailConfig || !appOrigin || !req.secure) return Promise.resolve();
+    const token = emailToken(purpose, store);
+    const hash = digest(token);
+    const url = new URL(appOrigin);
+    url.hash = `${purpose === 'reset' ? 'reset' : 'verify-email'}=${token}`;
+    return (async () => {
+      if (!await host.user(store, 'issueAuthToken', purpose, hash, Date.now() + (purpose === 'reset' ? 20 * 60_000 : HOUR))) return;
+      try {
+        if (purpose === 'reset') await sendResetEmail(emailConfig, email, url, doFetch);
+        else await sendVerificationEmail(emailConfig, email, url, doFetch);
+      } catch {
+        await host.user(store, 'discardAuthToken', purpose, hash);
+        // Do not put user identifiers, links, or provider error bodies in logs.
+        console.error('CurrencyFied could not deliver an authentication email.');
+      }
+    })().catch(() => console.error('CurrencyFied could not process an authentication email.'));
+  }
+  const enqueueEmail = (req: GatewayRequest, purpose: EmailPurpose, email: string, store: string) => {
+    const work = emailWork(req, purpose, email, store);
+    req.defer?.(work);
+  };
 
   const sign = (storeName: string) =>
     crypto.createHmac('sha256', cfg.sessionSecret).update(`store|${storeName}`).digest('base64url').slice(0, 27);
@@ -134,19 +240,17 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   }
 
   async function handleRegister(req: GatewayRequest): Promise<GatewayResponse> {
-    if (cfg.registrationOpen === false) return json(403, { error: 'Registration is closed on this server.' });
-    const ipKey = `reg:${req.ip ?? 'unknown'}`;
-    const wait = registerLimiter.blocked(ipKey);
-    if (wait) return json(429, { error: 'Too many sign-ups from this network. Try again later.' }, { 'Retry-After': String(Math.ceil(wait / 1000)) });
+    if (!registrationOpen) return json(403, { error: 'Registration is closed until approved policies are published.' });
     const b = req.body ?? {};
+    if (!acceptedPolicy(b)) return json(400, { error: 'Review and accept the current Terms of Service and Privacy Policy.' });
     const email = normaliseEmail(b.email);
     const password = typeof b.password === 'string' ? b.password : '';
     const displayName = typeof b.displayName === 'string' ? b.displayName.trim().slice(0, 60) : '';
     if (!email) return json(400, { error: 'Enter a valid email address.' });
-    if (password.length < 10 || password.length > 128) return json(400, { error: 'Use a password of 10 to 128 characters.' });
+    if (!validPassword(password)) return json(400, { error: 'Use a password of 10 to 128 characters.' });
     if (!displayName) return json(400, { error: 'Enter the name to show in the app.' });
     if (!(await verifyTurnstile(b.turnstileToken, req.ip))) return json(400, { error: 'Human check failed. Reload and try again.' });
-    registerLimiter.fail(ipKey);
+    if (!await rate('register', req.ip ?? 'unknown', cfg.registerLimitPerHour ?? 5)) return json(429, { error: 'Too many sign-ups from this network. Try again later.' });
 
     const claimLegacy = typeof b.vaultPassword === 'string' && b.vaultPassword.length > 0;
     if (claimLegacy && !(host.legacyStoreName && (await host.legacyAdoptable()))) {
@@ -157,23 +261,110 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     if (!(await host.registry('reserveEmail', email, userId, storeName))) {
       return json(409, { error: 'An account with this email already exists. Sign in instead.' });
     }
+    let recoveryCode: string;
     try {
-      let recoveryCode: string | undefined;
       if (claimLegacy) {
-        const r = await host.user(storeName, 'adoptLegacy', { userId, email, displayName, password }, b.vaultPassword);
+        const r = await host.user(storeName, 'adoptLegacy', { userId, email, displayName, password, policy }, b.vaultPassword);
         if (!r) throw Object.assign(new Error('That is not the original journal password.'), { http: 401 });
         recoveryCode = r.recoveryCode;
       } else {
-        recoveryCode = (await host.user(storeName, 'initUser', { userId, email, displayName, password })).recoveryCode;
+        recoveryCode = (await host.user(storeName, 'initUser', { userId, email, displayName, password, policy })).recoveryCode;
       }
-      const { token } = await host.user(storeName, 'startSession');
-      return json(201, { user: { email, displayName }, recoveryCode, claimedExistingJournal: claimLegacy }, { 'Set-Cookie': makeCookie(storeName, token, req.secure) });
     } catch (err) {
       await host.registry('releaseEmail', email);
       const http = (err as { http?: number }).http;
       if (http) return json(http, { error: (err as Error).message });
+      if (!claimLegacy) await host.dropStore?.(storeName);
       throw err;
     }
+    const { token } = await host.user(storeName, 'startSession');
+    enqueueEmail(req, 'verify', email, storeName);
+    return json(201, { user: { email, displayName }, recoveryCode, claimedExistingJournal: claimLegacy }, { 'Set-Cookie': makeCookie(storeName, token, req.secure) });
+  }
+
+  async function handleOAuthStart(req: GatewayRequest): Promise<GatewayResponse> {
+    const provider = providerFor(req.body?.provider);
+    const client = provider ? providers[provider] : undefined;
+    const intent = req.body?.intent;
+    if (!req.secure || !provider || !client) return json(503, { error: 'This sign-in provider is not configured on this site.' });
+    if (intent !== 'signin' && intent !== 'signup') return json(400, { error: 'Choose whether to sign in or sign up.' });
+    if (intent === 'signup') {
+      if (!registrationOpen) return json(403, { error: 'Registration is closed until approved policies are published.' });
+      if (!acceptedPolicy(req.body)) return json(400, { error: 'Review and accept the current Terms of Service and Privacy Policy.' });
+      if (!await verifyTurnstile(req.body?.turnstileToken, req.ip)) return json(400, { error: 'Human check failed. Reload and try again.' });
+      if (!await rate('register', req.ip ?? 'unknown', cfg.registerLimitPerHour ?? 5)) return json(429, { error: 'Too many sign-ups from this network. Try again later.' });
+    } else if (!await rate('oauth-start', req.ip ?? 'unknown', 30, 15 * 60_000)) {
+      return json(429, { error: 'Too many sign-in attempts. Try again later.' });
+    }
+    const state = randomSecret();
+    const browser = randomSecret();
+    const flow: ProviderFlow = { provider, intent, nonce: randomSecret(), verifier: randomSecret(), policyId: intent === 'signup' ? policyId : '' };
+    await host.registry('putAuthChallenge', digest(`${browser}.${state}`), 'oauth', JSON.stringify(flow), FLOW_TTL);
+    return json(200, { authorizationUrl: oauthAuthorizationUrl(provider, client, callbackUri(provider), { ...flow, state }) }, { 'Set-Cookie': flowCookie(browser) });
+  }
+
+  async function handleOAuthCallback(req: GatewayRequest, provider: OAuthProvider): Promise<GatewayResponse> {
+    const client = providers[provider];
+    if (!req.secure || !client) return redirectAuth('?authError=provider_unavailable');
+    const browser = cookieValue(req.headers, FLOW_COOKIE);
+    const form = provider === 'apple' ? req.body : Object.fromEntries(req.query ?? new URLSearchParams());
+    if (provider === 'google' && ['code', 'state', 'error'].some((name) => (req.query?.getAll(name).length ?? 0) > 1)) return redirectAuth('?authError=provider_failed');
+    const { code, state, error } = form ?? {};
+    if (!browser || !SECRET_RE.test(browser) || typeof state !== 'string' || !SECRET_RE.test(state)) return redirectAuth('?authError=provider_failed');
+    const raw = await host.registry('takeAuthChallenge', digest(`${browser}.${state}`), 'oauth');
+    if (!raw || error || typeof code !== 'string' || !code || code.length > 4096) return redirectAuth('?authError=provider_failed');
+    const flow = JSON.parse(raw) as ProviderFlow;
+    if (flow.provider !== provider) return redirectAuth('?authError=provider_failed');
+    let result: Awaited<ReturnType<typeof exchangeOAuthCode>>;
+    try {
+      result = await exchangeOAuthCode(provider, client, callbackUri(provider), { ...flow, code }, doFetch);
+    } catch {
+      return redirectAuth('?authError=provider_failed');
+    }
+    const identity = digest(JSON.stringify([provider, client.clientId, result.subject]));
+    const store = await host.registry('lookupOAuth', identity);
+    if (store) {
+      if (await host.user(store, 'oauthIdentity') !== identity) return redirectAuth('?authError=provider_failed');
+      const { token } = await host.user(store, 'startSession');
+      return redirectAuth('', { 'Set-Cookie': makeCookie(store, token, req.secure) });
+    }
+    if (flow.intent !== 'signup') return redirectAuth('?authError=account_not_found');
+    if (!registrationOpen || flow.policyId !== policyId) return redirectAuth('?authError=registration_closed');
+    const email = normaliseEmail(result.email);
+    if (!email) return redirectAuth('?authError=provider_failed');
+    if (await host.registry('lookupEmail', email)) return redirectAuth('?authError=email_in_use');
+    const complete = randomSecret();
+    // Google only asserts current mailbox ownership for Gmail or a managed Workspace domain.
+    const pending: PendingSignup = { identity, email, provider, policyId, emailVerified: result.emailAuthoritative === true };
+    await host.registry('putAuthChallenge', digest(complete), 'oauth-complete', JSON.stringify(pending), FLOW_TTL);
+    return redirectAuth('?authComplete=1', { 'Set-Cookie': flowCookie(complete) });
+  }
+
+  async function completeOAuthSignup(req: GatewayRequest): Promise<GatewayResponse> {
+    if (!req.secure || !registrationOpen) return json(403, { error: 'Registration is closed until approved policies are published.' });
+    const browser = cookieValue(req.headers, FLOW_COOKIE);
+    const pendingRaw = browser && SECRET_RE.test(browser) ? await host.registry('takeAuthChallenge', digest(browser), 'oauth-complete') : null;
+    const pending = pendingRaw ? JSON.parse(pendingRaw) as PendingSignup : null;
+    if (!pending || !providers[pending.provider] || pending.policyId !== policyId) return json(400, { error: 'This sign-up has expired. Start again.' });
+    const { identity, email, emailVerified } = pending;
+    const userId = crypto.randomUUID();
+    const store = `u_${userId.replace(/-/g, '')}`;
+    if (!await host.registry('reserveOAuth', email, userId, store, identity)) return json(409, { error: 'That account already exists. Sign in instead.' });
+    const displayName = email.split('@')[0].slice(0, 60);
+    let recoveryCode: string;
+    try {
+      ({ recoveryCode } = await host.user(store, 'initUser', {
+        userId, email, displayName, password: randomSecret(), policy, oauthIdentity: identity, emailVerified,
+      }));
+    } catch (err) {
+      await host.registry('removeUser', store);
+      await host.dropStore?.(store);
+      throw err;
+    }
+    const { token } = await host.user(store, 'startSession');
+    if (!emailVerified) enqueueEmail(req, 'verify', email, store);
+    return json(201, { user: { email, displayName, emailVerified }, recoveryCode, claimedExistingJournal: false },
+      { 'Set-Cookie': makeCookie(store, token, req.secure) });
   }
 
   async function handleLogin(req: GatewayRequest): Promise<GatewayResponse> {
@@ -184,23 +375,18 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     const wait = loginLimiter.blocked(key);
     if (wait) return json(429, { error: `Too many incorrect attempts. Try again in ${Math.ceil(wait / 1000)} seconds.` }, { 'Retry-After': String(Math.ceil(wait / 1000)) });
     const entry = email ? await host.registry('lookupEmail', email) : null;
-    let ok = false;
-    let displayName = '';
-    if (entry) {
-      const r = await host.user(entry.storeName, 'checkLogin', password);
-      ok = r.ok;
-      displayName = r.displayName ?? '';
-    } else {
+    const validLength = password.length <= 128;
+    const session = entry && validLength ? await host.user(entry.storeName, 'loginWithPassword', password) : null;
+    if (!entry && validLength) {
       dummyHash ??= hashPassword('ledgerfx-dummy');
       verifyPassword(password, dummyHash); // keep timing similar for unknown emails
     }
-    if (!ok || !entry || !email) {
+    if (!session || !entry || !email) {
       loginLimiter.fail(key);
       return json(401, { error: 'Incorrect email or password.' });
     }
     loginLimiter.clear(key);
-    const { token } = await host.user(entry.storeName, 'startSession');
-    return json(200, { user: { email, displayName } }, { 'Set-Cookie': makeCookie(entry.storeName, token, req.secure) });
+    return json(200, { user: { email, displayName: session.displayName } }, { 'Set-Cookie': makeCookie(entry.storeName, session.token, req.secure) });
   }
 
   async function handleWorker(req: GatewayRequest, segs: string[]): Promise<GatewayResponse> {
@@ -272,7 +458,16 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
         if (!email || typeof b.userId !== 'string' || !b.dump) return json(400, { error: 'email, userId and dump are required.' });
         if (!(await host.registry('restoreUser', email, b.userId, segs[4]))) return json(409, { error: 'That email or store already belongs to someone else.' });
         try {
+          const identity = b.dump?.tables?.user_auth_meta?.[0]?.oauth_identity ?? null;
+          if (identity !== null && (typeof identity !== 'string' || !SECRET_RE.test(identity))) {
+            return json(400, { error: 'Invalid provider account in backup.' });
+          }
+          const existing = identity ? await host.registry('lookupOAuth', identity) : null;
+          if (existing && existing !== segs[4]) return json(409, { error: 'That provider identity belongs to a different store.' });
           const due: Array<{ accountId: string; nextDueUtc: string }> = await host.user(segs[4], 'importAll', b.dump);
+          if (!await host.registry('restoreOAuth', segs[4], await host.user(segs[4], 'oauthIdentity'))) {
+            return json(409, { error: 'That provider identity belongs to a different store.' });
+          }
           for (const d of due) await host.registry('queueUpsert', segs[4], d.accountId, d.nextDueUtc);
           return json(200, { ok: true, accountsQueued: due.length });
         } catch (err) {
@@ -302,18 +497,79 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
 
       if (segs[1] === 'auth') {
         const action = segs[2];
-        if (req.method === 'GET' && action === 'status') {
+        // Apple's callback is the only cross-origin POST: it is bound to a one-use form state and browser cookie.
+        if (action === 'oauth' && segs.length === 5 && segs[4] === 'callback') {
+          const p = providerFor(segs[3]);
+          if ((p === 'google' && req.method === 'GET') || (p === 'apple' && req.method === 'POST')) return handleOAuthCallback(req, p);
+          return json(404, { error: 'Not found.' });
+        }
+        if (req.method === 'POST' && (req.headers['x-ledgerfx-csrf'] !== '1' ||
+            (req.headers.origin && appOrigin && req.headers.origin !== appOrigin))) {
+          return json(403, { error: 'Request must come from the app.' });
+        }
+        if (req.method === 'GET' && action === 'status' && segs.length === 3) {
           let user: unknown = null;
           if (cookie) {
             const p = await host.user(cookie.storeName, 'verifySession', cookie.token);
-            if (p) user = { email: p.email, displayName: p.displayName };
+            if (p) user = { email: p.email, displayName: p.displayName, emailVerified: emailConfig && req.secure ? p.emailVerified : undefined };
           }
           return json(200, {
             multiUser: true, initialized: true, authenticated: Boolean(user), user,
-            registrationOpen: cfg.registrationOpen !== false, turnstile: Boolean(cfg.turnstileSecret),
+            registrationOpen, turnstile: Boolean(cfg.turnstileSecret), turnstileSiteKey: cfg.turnstileSiteKey,
+            auth: {
+              termsUrl, privacyUrl, emailRecovery: Boolean(emailConfig && req.secure),
+              providers: {
+                google: providers.google && req.secure ? true : undefined,
+                apple: providers.apple && req.secure ? true : undefined,
+              },
+            },
             legacyJournalAvailable: await host.legacyAdoptable(),
             masterConsent: { version: MASTER_CONSENT_VERSION, text: MASTER_CONSENT_TEXT },
           });
+        }
+        if (req.method === 'POST' && action === 'oauth' && segs.length === 4) {
+          if (segs[3] === 'start') return handleOAuthStart(req);
+          if (segs[3] === 'complete') return completeOAuthSignup(req);
+        }
+        if (segs.length !== 3) return json(404, { error: 'Not found.' });
+        if (req.method === 'POST' && action === 'forgot-password') {
+          if (!emailConfig || !req.secure) return json(503, { error: 'Email recovery is not configured. Use your recovery code.' });
+          const email = normaliseEmail(req.body?.email);
+          if (!email) return json(400, { error: 'Enter a valid email address.' });
+          const work = (async () => {
+            if (!await rate('forgot-ip', req.ip ?? 'unknown', 12) || !await rate('forgot-email', email, 3)) return;
+            const entry = await host.registry('lookupEmail', email);
+            if (entry) await emailWork(req, 'reset', email, entry.storeName);
+          })().catch(() => console.error('CurrencyFied could not process a password reset request.'));
+          req.defer?.(work);
+          return json(200, { ok: true });
+        }
+        if (req.method === 'POST' && action === 'reset-password') {
+          if (!emailConfig || !req.secure) return json(503, { error: 'Email recovery is not configured. Use your recovery code.' });
+          const next = req.body?.newPassword;
+          if (!validPassword(next)) return json(400, { error: 'Use a password of 10 to 128 characters.' });
+          const t = verifiedEmailToken('reset', req.body?.token);
+          const reset = t && await host.registry('lookupStore', t.store) && await host.user(t.store, 'resetWithEmail', t.hash, next);
+          if (!reset) return json(400, { error: 'This reset link is invalid or has expired. Request a new one.' });
+          return json(200, { recoveryCode: reset.recoveryCode },
+            cookie?.storeName === t?.store ? { 'Set-Cookie': clearCookie(req.secure) } : undefined);
+        }
+        if (req.method === 'POST' && action === 'request-email-verification') {
+          if (!emailConfig || !req.secure) return json(503, { error: 'Email verification is not configured.' });
+          const p = cookie ? await host.user(cookie.storeName, 'verifySession', cookie.token) : null;
+          if (!p || !cookie) return json(401, { error: 'Sign in again to verify your email.' });
+          if (!p.emailVerified && await rate('verify-email', cookie.storeName, 5)) enqueueEmail(req, 'verify', p.email, cookie.storeName);
+          return json(200, { ok: true });
+        }
+        if (req.method === 'POST' && action === 'verify-email') {
+          if (!emailConfig || !req.secure) return json(503, { error: 'Email verification is not configured.' });
+          const t = verifiedEmailToken('verify', req.body?.token);
+          if (!t) return json(400, { error: 'This verification link is invalid or has expired.' });
+          if (!cookie || t.store !== cookie.storeName || !await host.user(cookie.storeName, 'verifySession', cookie.token)) {
+            return json(401, { error: 'Sign in to the account that requested this link, then try again.' });
+          }
+          if (!await host.user(t.store, 'verifyEmail', t.hash, cookie.token)) return json(400, { error: 'This verification link is invalid or has expired.' });
+          return json(200, { ok: true });
         }
         if (req.method === 'POST' && action === 'register') return handleRegister(req);
         if (req.method === 'POST' && action === 'login') return handleLogin(req);
@@ -328,9 +584,12 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           const newPassword = typeof req.body?.newPassword === 'string' ? req.body.newPassword : '';
           if (newPassword.length < 10 || newPassword.length > 128) return json(400, { error: 'Use a password of 10 to 128 characters.' });
           const entry = email ? await host.registry('lookupEmail', email) : null;
-          const r = entry ? await host.user(entry.storeName, 'recover', String(req.body?.recoveryCode ?? ''), newPassword) : null;
+          const recoveryCode = req.body?.recoveryCode;
+          const r = entry && typeof recoveryCode === 'string' && recoveryCode.length <= 40
+            ? await host.user(entry.storeName, 'recover', recoveryCode, newPassword) : null;
           if (!r) { recoverLimiter.fail(key); return json(401, { error: 'Email or recovery code is not correct.' }); }
-          return json(200, { recoveryCode: r.recoveryCode });
+          return json(200, { recoveryCode: r.recoveryCode },
+            cookie?.storeName === entry?.storeName && cookie ? { 'Set-Cookie': clearCookie(req.secure) } : undefined);
         }
         if (req.method === 'POST' && (action === 'change-password' || action === 'delete-account')) {
           if (!cookie || !(await host.user(cookie.storeName, 'verifySession', cookie.token))) return json(401, { error: 'Please sign in again.' });

@@ -1,12 +1,16 @@
-import React, { useState } from 'react';
-import { ShieldCheck, ArrowRight, Eye, EyeOff, Copy, Check, KeyRound } from 'lucide-react';
-import { api, setAuthToken, type AuthStatusResponse } from '../lib/api.ts';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
+import { api, setAuthToken, type AuthStatusResponse, type OAuthProvider } from '../lib/api.ts';
 import { AuthShell } from './fx/AuthShell.tsx';
 import { PasswordRecoveryFlow } from './PasswordRecoveryFlow.tsx';
+import { RecoveryCodeStep } from './RecoveryCodeStep.tsx';
+import { TurnstileChallenge } from './TurnstileChallenge.tsx';
 
 interface AuthGateProps {
   status: AuthStatusResponse;
   onAuthenticated: () => void;
+  preferRecoveryCode?: boolean;
+  verificationPending?: boolean;
 }
 
 function LegacyVaultGate({ status, onAuthenticated }: AuthGateProps) {
@@ -190,6 +194,7 @@ function SignupPasswordField({ id, label, value, onChange, visible, onToggle, hi
           autoComplete="new-password"
           required
           minLength={10}
+          maxLength={128}
           aria-invalid={Boolean(error)}
           aria-describedby={error ? `${id}-error` : hint ? `${id}-hint` : undefined}
           className={`${inputCls} pr-10`}
@@ -212,36 +217,44 @@ function SignupPasswordField({ id, label, value, onChange, visible, onToggle, hi
   );
 }
 
-function GoogleAuthButton({ label, compact = false, showComingSoon = false }: { label: string; compact?: boolean; showComingSoon?: boolean }) {
-  return (
-    <button
-      type="button"
-      disabled
-      title={showComingSoon ? 'Google sign-up is not connected yet.' : 'Google authentication is unavailable until its provider is connected.'}
-      className={`auth-provider-button w-full flex min-w-0 items-center justify-center rounded-xl border border-slate-300 bg-white/90 py-3 font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70 ${showComingSoon ? 'flex-wrap' : ''} ${compact ? 'gap-1.5 px-2 text-sm' : 'gap-3 px-4 text-sm'}`}
-    >
-      <img src="/google-logo.svg" alt="" aria-hidden="true" width={compact ? 18 : 20} height={compact ? 18 : 20} />
-      <span className="min-w-0 text-center leading-tight">{label}</span>
-      {showComingSoon && import.meta.env.PROD && (
-        <span className="whitespace-nowrap rounded-full border border-orchid-300/25 bg-orchid-300/10 px-2 py-0.5 text-sm font-medium text-orchid-200">Coming soon</span>
-      )}
-    </button>
-  );
+const OAUTH_ERRORS: Readonly<Record<string, string>> = {
+  provider_unavailable: 'This sign-in provider is not available right now.',
+  provider_failed: 'Could not continue with that sign-in provider. Try again.',
+  account_not_found: 'No account is connected to this sign-in provider. To create one, choose Create an account.',
+  email_in_use: 'There is already an account with that email. Use its original sign-in method.',
+  registration_closed: 'Sign-ups are closed on this server.',
+};
+
+function readOAuthReturn() {
+  if (typeof window === 'undefined') return { error: null, pending: false };
+  const url = new URL(window.location.href);
+  const errorCode = url.searchParams.get('authError');
+  const pending = url.searchParams.get('authComplete') === '1';
+  if (errorCode !== null || pending) {
+    url.searchParams.delete('authError');
+    url.searchParams.delete('authComplete');
+    window.history.replaceState(window.history.state, '', url);
+  }
+  return {
+    pending,
+    error: errorCode === null ? null : Object.hasOwn(OAUTH_ERRORS, errorCode) ? OAUTH_ERRORS[errorCode] : OAUTH_ERRORS.provider_failed,
+  };
 }
 
-function AppleAuthButton() {
+let oauthReturn = readOAuthReturn();
+
+function ProviderButton({ provider, label, onClick, disabled }: {
+  provider: OAuthProvider; label: string; onClick: () => void; disabled: boolean;
+}) {
   return (
     <button
       type="button"
-      disabled
-      title="Apple sign-up is not connected yet."
-      className="auth-provider-button w-full flex min-w-0 flex-wrap items-center justify-center gap-1.5 rounded-xl border border-slate-300 bg-white/90 px-2 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
+      disabled={disabled}
+      onClick={onClick}
+      className="auth-provider-button w-full flex min-w-0 items-center justify-center gap-2 rounded-xl border border-slate-300 bg-white/90 px-2 py-3 text-sm font-semibold text-slate-800 transition-colors dark:border-slate-700 dark:bg-slate-950/70 dark:text-slate-100 disabled:cursor-not-allowed disabled:opacity-70"
     >
-      <img className="auth-apple-mark" src="/apple-logo.svg" alt="" aria-hidden="true" width={18} height={18} />
-      <span className="min-w-0 text-center leading-tight">Sign up with Apple</span>
-      {import.meta.env.PROD && (
-        <span className="whitespace-nowrap rounded-full border border-orchid-300/25 bg-orchid-300/10 px-2 py-0.5 text-sm font-medium text-orchid-200">Coming soon</span>
-      )}
+      <img className={provider === 'apple' ? 'auth-apple-mark' : undefined} src={`/${provider}-logo.svg`} alt="" aria-hidden="true" width={18} height={18} />
+      <span className="min-w-0 text-center leading-tight">{label}</span>
     </button>
   );
 }
@@ -256,51 +269,17 @@ function AuthDivider() {
   );
 }
 
-/** Shown once after sign-up or recovery. The code is the only way back in if the password is lost. */
-function RecoveryCodeStep({ code, onDone }: { code: string; onDone: () => void }) {
-  const [copied, setCopied] = useState(false);
-  const [saved, setSaved] = useState(false);
-  return (
-    <div className="space-y-4">
-      <div className="flex items-start gap-3">
-        <KeyRound className="w-5 h-5 mt-0.5 text-blue-600 shrink-0" aria-hidden="true" />
-        <div>
-          <h2 className="font-display text-lg font-semibold text-slate-900 dark:text-slate-100">Save your recovery code</h2>
-          <p className="text-sm text-slate-600 dark:text-slate-400 mt-1 leading-relaxed">
-            Currencyfied cannot email you a reset link. If you forget your password, this code is the only way to get back in. It is shown once.
-          </p>
-        </div>
-      </div>
-      <div className="flex items-center gap-2">
-        <code data-testid="recovery-code" className="flex-1 select-all break-all rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-950 px-3.5 py-3 text-sm font-mono tracking-wide text-slate-900 dark:text-slate-100">{code}</code>
-        <button
-          type="button"
-          onClick={() => { void navigator.clipboard?.writeText(code).then(() => setCopied(true)).catch(() => undefined); }}
-          className="px-3 py-3 rounded-lg border border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800"
-          aria-label="Copy recovery code"
-        >
-          {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
-        </button>
-      </div>
-      <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
-        <input type="checkbox" checked={saved} onChange={(e) => setSaved(e.target.checked)} className="mt-1" />
-        I stored this code somewhere safe.
-      </label>
-      <button
-        type="button"
-        disabled={!saved}
-        onClick={onDone}
-        className="w-full px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white disabled:opacity-50"
-      >
-        Continue to my journal
-      </button>
-    </div>
-  );
-}
-
-function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
-  const canRegister = status.registrationOpen !== false;
-  const [mode, setMode] = useState<Mode>('signin');
+function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificationPending }: AuthGateProps) {
+  const { termsUrl, privacyUrl, providers, emailRecovery = false } = status.auth ?? {};
+  const canRegister = status.registrationOpen === true && Boolean(termsUrl && privacyUrl);
+  const availableProviders = (['google', 'apple'] as const).filter((provider) => providers?.[provider]);
+  const [mode, setMode] = useState<Mode>(preferRecoveryCode ? 'recover' : 'signin');
+  const [oauthPending, setOAuthPending] = useState(oauthReturn.pending && !preferRecoveryCode && !verificationPending);
+  const [termsAccepted, setTermsAccepted] = useState(false);
+  const [privacyAccepted, setPrivacyAccepted] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [turnstileAttempt, setTurnstileAttempt] = useState(0);
+  const [registrationEmailVerification, setRegistrationEmailVerification] = useState(false);
   const [showPasswordRecovery, setShowPasswordRecovery] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -310,16 +289,30 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   const [legacyPassword, setLegacyPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(oauthReturn.error);
   const [busy, setBusy] = useState(false);
   const [newCode, setNewCode] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  useEffect(() => { oauthReturn = { error: null, pending: false }; }, []);
+
+  const readyToRegister = canRegister && termsAccepted && privacyAccepted && (!status.turnstile || Boolean(turnstileToken));
+
+  function refreshChallenge() {
+    setTurnstileToken(null);
+    setTurnstileAttempt((n) => n + 1);
+  }
 
   function switchMode(m: Mode) {
     setMode(m);
     setError(null);
     setNotice(null);
+    setPassword('');
     setConfirmPassword('');
+    setRecoveryCodeInput('');
+    setLegacyPassword('');
+    setTermsAccepted(false);
+    setPrivacyAccepted(false);
+    refreshChallenge();
     setShowPw(false);
     setShowConfirmPw(false);
   }
@@ -327,15 +320,21 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (mode === 'create') {
-      setError('Registration is unavailable until approved Terms of Service and Privacy Policy are published.');
-      return;
-    }
+    if (busy) return;
+    if (mode === 'create' && (!readyToRegister || !termsUrl || !privacyUrl)) return;
+    if (mode !== 'signin' && password !== confirmPassword) return;
     setBusy(true);
     try {
       if (mode === 'signin') {
         await api.loginWithEmail(email, password);
         onAuthenticated();
+      } else if (mode === 'create') {
+        const r = await api.register({
+          email, displayName, password, policyAccepted: true, termsUrl: termsUrl!, privacyUrl: privacyUrl!,
+          vaultPassword: legacyPassword || undefined, turnstileToken: turnstileToken ?? undefined,
+        });
+        setRegistrationEmailVerification(emailRecovery);
+        if (r.recoveryCode) setNewCode(r.recoveryCode); else onAuthenticated();
       } else {
         const r = await api.recover({ email, recoveryCode: recoveryCodeInput.trim(), newPassword: password });
         setNewCode(r.recoveryCode);
@@ -344,8 +343,49 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
       setPassword('');
       setConfirmPassword('');
       setLegacyPassword('');
+      setRecoveryCodeInput('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
+    } finally {
+      if (mode === 'create') refreshChallenge();
+      setBusy(false);
+    }
+  }
+
+  async function startOAuth(provider: OAuthProvider) {
+    const signup = mode === 'create';
+    if (busy || (signup && (!readyToRegister || !termsUrl || !privacyUrl))) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const response = await api.startOAuth({
+        provider, intent: signup ? 'signup' : 'signin',
+        policyAccepted: signup ? true : undefined,
+        termsUrl: signup ? termsUrl : undefined, privacyUrl: signup ? privacyUrl : undefined,
+        turnstileToken: signup ? turnstileToken ?? undefined : undefined,
+      });
+      const url = new URL(response.authorizationUrl);
+      const expectedOrigin = provider === 'google' ? 'https://accounts.google.com' : 'https://appleid.apple.com';
+      if (url.origin !== expectedOrigin) throw new Error('Unexpected sign-in provider. Please try again.');
+      window.location.assign(url);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not connect to your sign-in provider.');
+      if (signup) refreshChallenge();
+      setBusy(false);
+    }
+  }
+
+  async function completeOAuthSignup() {
+    if (busy) return;
+    setError(null);
+    setBusy(true);
+    try {
+      const r = await api.completeOAuthSignup();
+      setOAuthPending(false);
+      setMode('create');
+      if (r.recoveryCode) setNewCode(r.recoveryCode); else onAuthenticated();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not finish creating your account.');
     } finally {
       setBusy(false);
     }
@@ -353,14 +393,31 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
 
   const title = mode === 'signin' ? 'Welcome back, trader.' : mode === 'create' ? 'Create your account.' : 'Reset your password';
   const cta = mode === 'signin' ? 'Sign in' : mode === 'create' ? 'Create account' : 'Reset password';
-  const passwordsDoNotMatch = mode === 'create' && confirmPassword.length > 0 && password !== confirmPassword;
+  const passwordsDoNotMatch = mode !== 'signin' && confirmPassword.length > 0 && password !== confirmPassword;
 
   if (showPasswordRecovery) {
     return (
       <PasswordRecoveryFlow
+        emailEnabled={emailRecovery}
         onBackToSignIn={() => { setShowPasswordRecovery(false); switchMode('signin'); }}
         onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
       />
+    );
+  }
+
+  if (oauthPending) {
+    return (
+      <AuthShell immersive ariaLabel="Finish creating an account" footerInArt>
+        <h1 className="font-display text-2xl font-semibold text-slate-50">Finish creating your account</h1>
+        <p className="mb-5 mt-1.5 text-sm text-slate-300">Your sign-in provider is confirmed. Finish creating your CurrencyFied journal to get your recovery code.</p>
+        {error && <p role="alert" className="mb-4 rounded-lg bg-red-950/40 p-3 text-sm text-red-200">{error}</p>}
+        <button type="button" disabled={busy} onClick={completeOAuthSignup} className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">
+          {busy ? 'Working…' : 'Finish creating account'}
+        </button>
+        <button type="button" disabled={busy} className="mt-4 text-sm text-orchid-200 hover:underline" onClick={() => { setOAuthPending(false); switchMode('signin'); }}>
+          Back to sign in
+        </button>
+      </AuthShell>
     );
   }
 
@@ -375,11 +432,18 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
         {newCode ? (
           <>
             {notice && <p className="text-sm text-emerald-700 dark:text-emerald-400 mb-3">{notice}</p>}
-            <RecoveryCodeStep code={newCode} onDone={() => { setNewCode(null); if (mode === 'recover') switchMode('signin'); else onAuthenticated(); }} />
+            <RecoveryCodeStep
+              code={newCode} verificationReminder={registrationEmailVerification}
+              actionLabel={mode === 'recover' ? 'Back to sign in' : undefined}
+              onDone={() => { setNewCode(null); if (mode === 'recover') switchMode('signin'); else onAuthenticated(); }}
+            />
           </>
         ) : (
           <>
             <h1 className="font-display text-2xl font-semibold text-slate-900 dark:text-slate-50 text-balance">{title}</h1>
+            {verificationPending && mode === 'signin' && (
+              <p role="status" className="mt-3 rounded-lg bg-orchid-300/10 p-3 text-sm text-slate-100">Sign in to the account for this email link to verify the address.</p>
+            )}
             {mode !== 'create' && (
               <p className="text-sm text-slate-600 dark:text-slate-400 mt-1.5 mb-5 leading-relaxed">
                 {mode === 'recover'
@@ -387,16 +451,33 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   : 'Track your trades. Refine your edge.'}
               </p>
             )}
-            {mode !== 'recover' && (
+            {mode === 'create' && (
+              <div className="my-5 space-y-3">
+                <label className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
+                  <input type="checkbox" checked={termsAccepted} onChange={(e) => setTermsAccepted(e.target.checked)} disabled={busy}
+                    className="mt-1 size-4 shrink-0 accent-orchid-300" />
+                  <span>I agree to the <a href={termsUrl} target="_blank" rel="noopener noreferrer" className="text-orchid-200 underline">Terms of Service</a>.</span>
+                </label>
+                <label className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
+                  <input type="checkbox" checked={privacyAccepted} onChange={(e) => setPrivacyAccepted(e.target.checked)} disabled={busy}
+                    className="mt-1 size-4 shrink-0 accent-orchid-300" />
+                  <span>I accept the <a href={privacyUrl} target="_blank" rel="noopener noreferrer" className="text-orchid-200 underline">Privacy Policy</a>.</span>
+                </label>
+                {status.turnstile && (status.turnstileSiteKey
+                  ? <TurnstileChallenge key={turnstileAttempt} siteKey={status.turnstileSiteKey} onToken={setTurnstileToken} />
+                  : <p role="status" className="text-sm text-slate-300">Human verification is unavailable. Try again later.</p>)}
+              </div>
+            )}
+            {mode !== 'recover' && availableProviders.length > 0 && (
               <div className="mb-5">
-                {mode === 'create' ? (
-                  <div className="grid grid-cols-2 gap-3">
-                    <GoogleAuthButton label="Sign up with Google" compact showComingSoon />
-                    <AppleAuthButton />
-                  </div>
-                ) : (
-                  <GoogleAuthButton label="Google sign-in unavailable" />
-                )}
+                <div className={`grid gap-3 ${availableProviders.length > 1 ? 'grid-cols-2' : ''}`}>
+                  {availableProviders.map((provider) => (
+                    <ProviderButton key={provider} provider={provider}
+                      label={`${mode === 'create' ? 'Sign up' : 'Sign in'} with ${provider === 'google' ? 'Google' : 'Apple'}`}
+                      disabled={busy || (mode === 'create' && !readyToRegister)}
+                      onClick={() => { void startOAuth(provider); }} />
+                  ))}
+                </div>
                 <AuthDivider />
               </div>
             )}
@@ -404,45 +485,15 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
               {mode === 'create' && (
                 <Field id="lfx-name" label="Full name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} autoComplete="name" required maxLength={60} />
               )}
-              {mode === 'recover' && (
-                  <div className="space-y-2">
-                    <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Password recovery methods">
-                      <span className="rounded-full border border-orchid-300/50 bg-orchid-100/60 px-3 py-1.5 text-xs font-medium text-slate-800 dark:border-orchid-400/40 dark:bg-orchid-400/10 dark:text-slate-100">
-                        Recovery code
-                      </span>
-                      {import.meta.env.DEV ? (
-                        <button
-                          type="button"
-                          onClick={() => { setMode('signin'); setShowPasswordRecovery(true); }}
-                          title="Development preview only. No email is sent and no password is changed."
-                          className="rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-600 transition-colors hover:border-orchid-300 hover:text-orchid-300 dark:border-slate-700 dark:text-slate-300"
-                        >
-                          Email reset unavailable
-                        </button>
-                      ) : (
-                        <span
-                          aria-disabled="true"
-                          title="Email password recovery is not connected yet."
-                          className="cursor-not-allowed rounded-full border border-slate-300 px-3 py-1.5 text-xs text-slate-500 opacity-70 dark:border-slate-700 dark:text-slate-400"
-                        >
-                          Email reset unavailable
-                        </span>
-                      )}
-                    </div>
-                    <p className="text-xs leading-relaxed text-slate-500 dark:text-slate-400">
-                      Recovery codes work now. Email password recovery is unavailable until it is connected.
-                    </p>
-                  </div>
-                )}
-                <Field id="lfx-email" label={mode === 'create' ? 'Email address' : 'Email'} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required />
+              <Field id="lfx-email" label={mode === 'create' ? 'Email address' : 'Email'} type="email" value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" required maxLength={254} />
               {mode === 'recover' && (
                 <Field id="lfx-code" label="Recovery code" value={recoveryCodeInput} onChange={(e) => setRecoveryCodeInput(e.target.value)} autoComplete="off" required />
               )}
-              {mode === 'create' ? (
+              {mode !== 'signin' ? (
                 <div className="grid gap-4 sm:grid-cols-2">
                   <SignupPasswordField
                     id="lfx-password"
-                    label="Password"
+                    label={mode === 'recover' ? 'New password' : 'Password'}
                     value={password}
                     onChange={(e) => { setPassword(e.target.value); setError(null); }}
                     visible={showPw}
@@ -461,16 +512,16 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                 </div>
               ) : (
                 <div>
-                  <label htmlFor="lfx-password" className={labelCls}>{mode === 'recover' ? 'New password' : 'Password'}</label>
+                  <label htmlFor="lfx-password" className={labelCls}>Password</label>
                   <div className="relative">
                     <input
                       id="lfx-password"
                       type={showPw ? 'text' : 'password'}
                       value={password}
                       onChange={(e) => setPassword(e.target.value)}
-                      autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                      autoComplete="current-password"
                       required
-                      minLength={mode === 'signin' ? undefined : 10}
+                      maxLength={128}
                       className={`${inputCls} pr-10`}
                     />
                     <button
@@ -482,48 +533,19 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                       {showPw ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                     </button>
                   </div>
-                  {mode !== 'signin' && <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">At least 10 characters.</p>}
                 </div>
               )}
-              {mode === 'create' && (
-                <Field
-                  id="lfx-referral"
-                  label="Referral code (optional)"
-                  value=""
-                  disabled
-                  autoComplete="off"
-                  maxLength={40}
-                  hint={import.meta.env.PROD ? 'Coming soon' : undefined}
-                />
-              )}
-              {mode === 'create' && (
-                <div className="space-y-2">
-                  <label htmlFor="lfx-terms" className="flex items-start gap-3 text-sm leading-relaxed text-slate-300">
-                    <input
-                      id="lfx-terms"
-                      type="checkbox"
-                      disabled
-                      aria-describedby="lfx-registration-availability"
-                      className="mt-1 size-4 shrink-0 accent-orchid-300 disabled:opacity-70"
-                    />
-                    <span>
-                      I agree to the{' '}
-                      <span className="text-orchid-200/70">Terms of Service</span>
-                      {' '}and{' '}
-                      <span className="text-orchid-200/70">Privacy Policy</span>.
-                    </span>
-                  </label>
-                  <p id="lfx-registration-availability" role="status" className="text-xs leading-relaxed text-orchid-200/75">
-                    Registration opens when the approved legal policies are published.
-                  </p>
-                </div>
+              {mode === 'create' && status.legacyJournalAvailable && (
+                <Field id="lfx-legacy" label="Original journal password (optional)" type="password" value={legacyPassword}
+                  onChange={(e) => setLegacyPassword(e.target.value)} autoComplete="off"
+                  hint="Enter this only if you’re moving an existing single-owner journal to your new account." />
               )}
               {error && error !== 'Passwords do not match.' && (
                 <div role="alert" className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5">{error}</div>
               )}
               <button
                 type="submit"
-                disabled={busy || mode === 'create'}
+                disabled={busy || passwordsDoNotMatch || (mode === 'create' && !readyToRegister)}
                 className="w-full flex items-center justify-center gap-2 px-4 py-3 rounded-xl text-sm font-semibold bg-slate-900 text-white transition-colors disabled:opacity-60"
               >
                 {busy ? 'Working...' : cta}
@@ -550,7 +572,10 @@ function MultiUserGate({ status, onAuthenticated }: AuthGateProps) {
                   <button type="button" onClick={() => switchMode('signin')} className="text-orchid-300 hover:underline">Sign in</button>
                 </p>
               ) : (
-                <button type="button" onClick={() => switchMode('signin')} className="text-blue-700 dark:text-blue-400 hover:underline">Back to sign in</button>
+                <>
+                  <button type="button" onClick={() => switchMode('signin')} className="text-blue-700 dark:text-blue-400 hover:underline">Back to sign in</button>
+                  {emailRecovery && <button type="button" onClick={() => setShowPasswordRecovery(true)} className="text-slate-600 dark:text-slate-400 hover:underline">Use email instead</button>}
+                </>
               )}
             </div>
             <div className="mt-6 pt-5 border-t border-slate-200 dark:border-slate-800 flex items-start gap-2 text-xs text-slate-500 dark:text-slate-400">

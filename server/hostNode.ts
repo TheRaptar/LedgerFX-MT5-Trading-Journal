@@ -1,3 +1,4 @@
+import express from 'express';
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -6,7 +7,7 @@ import { openDatabase } from './dbNode.ts';
 import { setQueueNotifier, userOps, listQueueEntries } from './userStore.ts';
 import { tenantDbStore } from './db.ts';
 import type { GatewayHost, GatewayRequest } from './gateway.ts';
-import { createGateway } from './gateway.ts';
+import { authConfigFromEnv, createGateway } from './gateway.ts';
 import type { SyncDb } from './syncDb.ts';
 import { wakeWorker } from './wake.ts';
 
@@ -94,20 +95,25 @@ export function configFromEnv() {
     workerToken: process.env.WORKER_TOKEN?.trim() || undefined,
     backupToken: process.env.BACKUP_TOKEN?.trim() || undefined,
     turnstileSecret: process.env.TURNSTILE_SECRET?.trim() || undefined,
-    registrationOpen: process.env.REGISTRATION_OPEN !== 'false',
+    ...authConfigFromEnv(process.env),
     registerLimitPerHour: Number(process.env.REGISTER_LIMIT_PER_HOUR) || undefined,
   };
 }
 
 /** Express middleware wiring the gateway in front of the per-user routes. */
-export function expressMultiUser(host: GatewayHost, cfg = configFromEnv(), openStore: (n: string) => SyncDb) {
+export function expressMultiUser(host: GatewayHost, cfg: import('./gateway.ts').GatewayConfig = configFromEnv(), openStore: (n: string) => SyncDb) {
   const gateway = createGateway(host, cfg);
+  const appleForm = express.urlencoded({ extended: false, limit: '12kb', parameterLimit: 8 });
   return async (req: any, res: any, next: (e?: unknown) => void) => {
     try {
       const pathOnly = String(req.originalUrl).split('?')[0];
       const search = String(req.originalUrl).includes('?') ? '?' + String(req.originalUrl).split('?').slice(1).join('?') : '';
+      if (pathOnly === '/api/auth/oauth/apple/callback' && req.method === 'POST') {
+        if (!req.is('application/x-www-form-urlencoded')) { res.status(415).json({ error: 'Invalid callback content type.' }); return; }
+        await new Promise<void>((resolve, reject) => appleForm(req, res, (err) => err ? reject(err) : resolve()));
+      }
       const gr: GatewayRequest = {
-        method: req.method, path: pathOnly, body: req.body, ip: req.ip,
+        method: req.method, path: pathOnly, query: new URLSearchParams(search), body: req.body, ip: req.ip,
         secure: req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https',
         headers: Object.fromEntries(Object.entries(req.headers).map(([k, v]) => [k.toLowerCase(), Array.isArray(v) ? v[0] : (v as string | undefined)])),
       };

@@ -1,4 +1,4 @@
-// End-to-end smoke test against a running LedgerFX (local `wrangler dev`, Node server, or a deployed site).
+// End-to-end smoke test against a local or isolated staging LedgerFX deployment.
 // It creates two throw-away users, checks isolation and the worker API, then deletes both users.
 //   BASE_URL=http://localhost:8799 WORKER_TOKEN=... node scripts/smoke-multiuser.mjs
 const base = process.env.BASE_URL || 'http://localhost:8799';
@@ -22,10 +22,15 @@ const pw = 'smoke-test-password-' + stamp;
 const a = new C(), b = new C();
 const ea = `smoke.a.${stamp}@example.test`, eb = `smoke.b.${stamp}@example.test`;
 
-const ra = await a.call('POST', '/api/auth/register', { email: ea, password: pw, displayName: 'Smoke A' });
+const signupConfig = await a.call('GET', '/api/auth/status');
+const policies = signupConfig.json?.auth;
+ok('test deployment has approved registration policies', signupConfig.json?.registrationOpen && policies?.termsUrl && policies?.privacyUrl);
+if (failures) process.exit(1);
+const accepted = { policyAccepted: true, termsUrl: policies.termsUrl, privacyUrl: policies.privacyUrl };
+const ra = await a.call('POST', '/api/auth/register', { ...accepted, email: ea, password: pw, displayName: 'Smoke A' });
 ok('register A', ra.status === 201, JSON.stringify(ra.json));
 ok('A gets a Secure/HttpOnly cookie', /HttpOnly/.test(ra.headers.get('set-cookie') || ''));
-const rb = await b.call('POST', '/api/auth/register', { email: eb, password: pw, displayName: 'Smoke B' });
+const rb = await b.call('POST', '/api/auth/register', { ...accepted, email: eb, password: pw, displayName: 'Smoke B' });
 ok('register B', rb.status === 201, JSON.stringify(rb.json));
 
 const ca = await a.call('POST', '/api/accounts/connect', { accountLogin: '111222', brokerServer: 'FundingPips-SIM1', password: 'a-investor', passwordType: 'investor' });
