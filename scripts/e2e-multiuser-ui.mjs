@@ -26,6 +26,9 @@ async function signUp(page, email, name) {
   await page.getByLabel('Name').fill(name);
   await page.getByLabel('Email').fill(email);
   await page.locator('#lfx-password').fill('correct-horse-battery');
+  await page.getByLabel('Confirm password', { exact: true }).fill('correct-horse-battery');
+  await page.getByLabel(/I agree to the Terms of Service/).check();
+  await page.getByLabel(/I accept the Privacy Policy/).check();
   await page.getByRole('button', { name: 'Create account' }).click();
   await page.getByTestId('recovery-code').waitFor();
   const code = await page.getByTestId('recovery-code').innerText();
@@ -39,7 +42,7 @@ async function openAccounts(page) {
   await page.getByRole('button', { name: 'Add account' }).first().waitFor();
 }
 
-const browser = await chromium.launch();
+const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
 const stamp = Date.now();
 try {
   for (const [label, ctxOpts] of [
@@ -100,8 +103,8 @@ try {
     // sign out and in again
     await ctx.clearCookies();
     await page.goto(BASE);
-    await page.getByRole('heading', { name: 'Sign in to CurrencyFied' }).waitFor({ timeout: 10000 }).catch(() => undefined);
-    check(await page.getByRole('heading', { name: 'Sign in to CurrencyFied' }).isVisible(), `${label}: signed out after cookie cleared`);
+    await page.getByRole('heading', { name: 'Welcome back, trader.' }).waitFor({ timeout: 10000 }).catch(() => undefined);
+    check(await page.getByRole('heading', { name: 'Welcome back, trader.' }).isVisible(), `${label}: signed out after cookie cleared`);
     await ctx.close();
   }
 

@@ -13,6 +13,23 @@ export function initRegistrySchema(db: SyncDb): void {
       store_name TEXT NOT NULL UNIQUE,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS oauth_accounts (
+      identity TEXT PRIMARY KEY,
+      store_name TEXT NOT NULL UNIQUE
+    );
+    CREATE TABLE IF NOT EXISTS auth_challenges (
+      challenge_hash TEXT PRIMARY KEY,
+      kind TEXT NOT NULL,
+      data TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_challenge_expiry ON auth_challenges(expires_at);
+    CREATE TABLE IF NOT EXISTS auth_rate (
+      bucket TEXT PRIMARY KEY,
+      total INTEGER NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_auth_rate_expiry ON auth_rate(expires_at);
     CREATE TABLE IF NOT EXISTS sync_queue (
       store_name TEXT NOT NULL,
       account_id TEXT NOT NULL,
@@ -43,6 +60,52 @@ export const registryOps = {
     );
     return true;
   },
+  reserveOAuth(db: SyncDb, email: string, userId: string, store: string, identity: string): boolean {
+    return db.transaction(() => {
+      if (registryOps.lookupOAuth(db, identity) || !registryOps.reserveEmail(db, email, userId, store)) return false;
+      db.prepare('INSERT INTO oauth_accounts (identity, store_name) VALUES (?, ?)').run(identity, store);
+      return true;
+    })();
+  },
+  lookupOAuth(db: SyncDb, identity: string): string | null {
+    return (db.prepare('SELECT store_name FROM oauth_accounts WHERE identity = ?').get(identity) as { store_name: string } | undefined)?.store_name ?? null;
+  },
+  restoreOAuth(db: SyncDb, store: string, identity: string | null): boolean {
+    return db.transaction(() => {
+      if (identity && registryOps.lookupOAuth(db, identity) && registryOps.lookupOAuth(db, identity) !== store) return false;
+      db.prepare('DELETE FROM oauth_accounts WHERE store_name = ?').run(store);
+      if (identity) db.prepare('INSERT INTO oauth_accounts (identity, store_name) VALUES (?, ?)').run(identity, store);
+      return true;
+    })();
+  },
+  lookupStore(db: SyncDb, store: string): boolean {
+    return Boolean(db.prepare('SELECT 1 FROM users WHERE store_name = ?').get(store));
+  },
+  putAuthChallenge(db: SyncDb, hash: string, kind: string, data: string, ttlMs: number): void {
+    const now = Date.now();
+    db.prepare('DELETE FROM auth_challenges WHERE expires_at <= ?').run(now);
+    db.prepare('INSERT INTO auth_challenges (challenge_hash, kind, data, expires_at) VALUES (?, ?, ?, ?)').run(hash, kind, data, now + ttlMs);
+  },
+  takeAuthChallenge(db: SyncDb, hash: string, kind: string): string | null {
+    return db.transaction(() => {
+      const row = db.prepare('SELECT data FROM auth_challenges WHERE challenge_hash = ? AND kind = ? AND expires_at > ?')
+        .get(hash, kind, Date.now()) as { data: string } | undefined;
+      if (!row) return null;
+      db.prepare('DELETE FROM auth_challenges WHERE challenge_hash = ?').run(hash);
+      return row.data;
+    })();
+  },
+  authQuota(db: SyncDb, bucket: string, limit: number, windowMs: number): boolean {
+    return db.transaction(() => {
+      const now = Date.now();
+      db.prepare('DELETE FROM auth_rate WHERE expires_at <= ?').run(now);
+      const result = db.prepare('SELECT total FROM auth_rate WHERE bucket = ?').get(bucket) as { total: number } | undefined;
+      if ((result?.total ?? 0) >= limit) return false;
+      db.prepare(`INSERT INTO auth_rate (bucket, total, expires_at) VALUES (?, 1, ?)
+        ON CONFLICT (bucket) DO UPDATE SET total = total + 1`).run(bucket, now + windowMs);
+      return true;
+    })();
+  },
   lookupEmail(db: SyncDb, emailNorm: string): { userId: string; storeName: string } | null {
     const row = db.prepare('SELECT user_id, store_name FROM users WHERE email_norm = ?').get(emailNorm) as any;
     return row ? { userId: String(row.user_id), storeName: String(row.store_name) } : null;
@@ -51,6 +114,7 @@ export const registryOps = {
     db.prepare('DELETE FROM users WHERE email_norm = ?').run(emailNorm);
   },
   removeUser(db: SyncDb, storeName: string): void {
+    db.prepare('DELETE FROM oauth_accounts WHERE store_name = ?').run(storeName);
     db.prepare('DELETE FROM users WHERE store_name = ?').run(storeName);
     db.prepare('DELETE FROM sync_queue WHERE store_name = ?').run(storeName);
   },

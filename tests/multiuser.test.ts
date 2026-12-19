@@ -8,6 +8,10 @@ process.env.SESSION_SIGNING_SECRET = 'test-session-secret-0123456789abcdef012345
 process.env.WORKER_TOKEN = 'test-worker-token-0123456789abcdef';
 process.env.BACKUP_TOKEN = 'test-backup-token-0123456789abcdef';
 process.env.REGISTER_LIMIT_PER_HOUR = '50';
+process.env.REGISTRATION_OPEN = 'true';
+process.env.AUTH_TERMS_URL = 'https://docs.example.test/terms';
+process.env.AUTH_PRIVACY_URL = 'https://docs.example.test/privacy';
+const policies = { policyAccepted: true, termsUrl: process.env.AUTH_TERMS_URL, privacyUrl: process.env.AUTH_PRIVACY_URL };
 
 import assert from 'node:assert/strict';
 import express from 'express';
@@ -49,7 +53,7 @@ class Client {
   async call(method: string, url: string, body?: unknown, extra: Record<string, string> = {}) {
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'x-ledgerfx-csrf': '1', ...extra };
     if (this.cookie) headers.cookie = this.cookie;
-    const res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const res = await fetch(base + url, { method, headers, body: body === undefined ? undefined : JSON.stringify(url === '/api/auth/register' ? { ...policies, ...body as object } : body) });
     const set = res.headers.get('set-cookie');
     if (set) this.cookie = set.split(';')[0].endsWith('=') ? '' : set.split(';')[0];
     let json: any = null;
@@ -446,8 +450,8 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('marker', 'kept')").run();
     (ldb as unknown as { close(): void }).close();
     const lnode = createNodeHost({ dataDir: dir, legacyFile });
-    const gw = createGateway(lnode.host, { sessionSecret: process.env.SESSION_SIGNING_SECRET! });
-    const req = (body: unknown) => ({ method: 'POST', path: '/api/auth/register', headers: {}, body, ip: '1.1.1.1', secure: true });
+    const gw = createGateway(lnode.host, configFromEnv());
+    const req = (body: unknown) => ({ method: 'POST', path: '/api/auth/register', headers: { 'x-ledgerfx-csrf': '1' }, body: { ...policies, ...body as object }, ip: '1.1.1.1', secure: true });
     const wrong = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'nope' }));
     assert.equal(wrong!.status, 401);
     const right = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'old-vault-pass' }));

@@ -111,6 +111,19 @@ function migrateSchema(db: SyncDb): void {
       recovery_hash TEXT NOT NULL,
       created_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS user_auth_meta (
+      id INTEGER PRIMARY KEY CHECK (id = 1),
+      email_verified INTEGER NOT NULL DEFAULT 0,
+      oauth_identity TEXT,
+      policy_terms_url TEXT,
+      policy_privacy_url TEXT,
+      policy_accepted_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS user_auth_tokens (
+      purpose TEXT PRIMARY KEY,
+      token_hash TEXT NOT NULL,
+      expires_at INTEGER NOT NULL
+    );
     CREATE TABLE IF NOT EXISTS trade_screenshots (
       id TEXT PRIMARY KEY,
       account_id TEXT NOT NULL,

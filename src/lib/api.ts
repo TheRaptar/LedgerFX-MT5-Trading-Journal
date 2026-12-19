@@ -39,7 +39,7 @@ async function apiRequest<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, { ...init, headers });
   const data = await res.json().catch(() => ({}));
 
-  const authPaths = ['/api/auth/login', '/api/auth/status', '/api/auth/register', '/api/auth/recover'];
+  const authPaths = ['/api/auth/login', '/api/auth/status', '/api/auth/register', '/api/auth/recover', '/api/auth/oauth/start', '/api/auth/oauth/complete', '/api/auth/forgot-password', '/api/auth/reset-password', '/api/auth/verify-email'];
   if (res.status === 401 && !authPaths.includes(url)) {
     inMemoryToken = null;
     if (onUnauthorizedHandler) onUnauthorizedHandler();
@@ -71,6 +71,8 @@ export function subscribeWake(fn: () => void): () => void {
   return () => { wakeListeners.delete(fn); };
 }
 
+export type OAuthProvider = 'google' | 'apple';
+
 export interface AuthStatusResponse {
   initialized: boolean;
   envProtected: boolean;
@@ -78,9 +80,16 @@ export interface AuthStatusResponse {
   sessionTimeoutMinutes: number;
   /** Present when the server runs in multi-user mode (email + password accounts, cookie sessions). */
   multiUser?: boolean;
-  user?: { email: string; displayName: string } | null;
+  user?: { email: string; displayName: string; emailVerified?: boolean } | null;
   registrationOpen?: boolean;
   turnstile?: boolean;
+  turnstileSiteKey?: string;
+  auth?: {
+    termsUrl?: string;
+    privacyUrl?: string;
+    providers: Partial<Record<OAuthProvider, true>>;
+    emailRecovery: boolean;
+  };
   legacyJournalAvailable?: boolean;
   masterConsent?: { version: string; text: string };
 }
@@ -134,7 +143,7 @@ export const api = {
   logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   // ---- multi-user accounts ----
-  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string; turnstileToken?: string }) =>
+  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string; turnstileToken?: string; policyAccepted: true; termsUrl: string; privacyUrl: string }) =>
     apiRequest<{ user: { email: string; displayName: string }; recoveryCode?: string; claimedExistingJournal: boolean }>(
       '/api/auth/register',
       { method: 'POST', body: JSON.stringify(body) },
@@ -146,6 +155,18 @@ export const api = {
     }),
   recover: (body: { email: string; recoveryCode: string; newPassword: string }) =>
     apiRequest<{ recoveryCode: string }>('/api/auth/recover', { method: 'POST', body: JSON.stringify(body) }),
+  startOAuth: (body: { provider: OAuthProvider; intent: 'signin' | 'signup'; policyAccepted?: true; termsUrl?: string; privacyUrl?: string; turnstileToken?: string }) =>
+    apiRequest<{ authorizationUrl: string }>('/api/auth/oauth/start', { method: 'POST', body: JSON.stringify(body) }),
+  completeOAuthSignup: () =>
+    apiRequest<{ recoveryCode?: string }>('/api/auth/oauth/complete', { method: 'POST', body: '{}' }),
+  verifyEmail: (token: string) =>
+    apiRequest<{ ok: boolean }>('/api/auth/verify-email', { method: 'POST', body: JSON.stringify({ token }) }),
+  requestEmailVerification: () =>
+    apiRequest<{ ok: boolean }>('/api/auth/request-email-verification', { method: 'POST', body: '{}' }),
+  forgotPassword: (email: string) =>
+    apiRequest<{ ok: boolean }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
+  resetPassword: (token: string, newPassword: string) =>
+    apiRequest<{ recoveryCode: string }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     apiRequest<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',

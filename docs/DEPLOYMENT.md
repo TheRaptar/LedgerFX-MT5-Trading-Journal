@@ -1,6 +1,6 @@
 # LedgerFX deployment and operating guide
 
-Everything here runs on free tiers. Nothing in this guide needs a paid plan, a credit card top-up or a paid API.
+The core journal, sync and backup setup can run on free tiers. Optional identity and email services have their own eligibility, fees and limits.
 Where an action can only be done by you in an account (Oracle, Cloudflare, GitHub, DNS), the exact steps and the reason are given.
 **Never paste your Oracle password, API keys or any secret into GitHub issues, chat or commits.**
 
@@ -36,7 +36,7 @@ npx wrangler secret put BACKUP_TOKEN
 ```
 Paste each value when asked. They are stored by Cloudflare, not in Git. Do this **before merging the pull request**: the deploy workflow publishes on merge, and until the first two secrets exist the site answers "503, missing secrets".
 To let Cloudflare start sync runs itself (recommended; it saves GitHub minutes), also set `GH_REPO` (`TheRaptar/LedgerFX-MT5-Trading-Journal`, a plain variable) and the secret `GH_DISPATCH_TOKEN`: a *fine-grained* GitHub token limited to this one repository with only *Actions: Read and write*, 90-day expiry. Without it, the 6-hourly GitHub fallback schedule is used.
-Optional: `TURNSTILE_SECRET` (free bot check on sign-up), `REGISTRATION_OPEN=false` to close sign-ups, `REGISTER_LIMIT_PER_HOUR` to change the sign-up limit (default 5 per network per hour).
+Optional: set both `TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET` for the signup bot check. Keep the secret on the server. `REGISTER_LIMIT_PER_HOUR` defaults to 5 per network address per hour. New registrations are off by default; see section 2.7.
 
 ### 2.3 GitHub (reason: the free Windows runner needs to know where to sync)
 Repository Settings, Secrets and variables, Actions:
@@ -89,14 +89,32 @@ From now on the VM checks `main` every 30 minutes and redeploys itself. Only cod
 3. `docker compose --profile standby up -d --build`. Caddy fetches and renews the certificate automatically.
 The standby has its own empty database. To use it as a failover, restore a backup into it (see 5) and point users to it.
 
+### 2.7 Optional public accounts, Google/Apple and recovery email
+
+Keep registration closed until the owner approves and publishes the Terms of Service and Privacy Policy. Set distinct, public HTTPS URLs in `AUTH_TERMS_URL` and `AUTH_PRIVACY_URL`; use version-specific paths so a material policy change gets a new URL. Both the email and social registration routes require the user to accept those exact links. Set `REGISTRATION_OPEN=true` only after verifying that the published links work. An unset value, `false`, missing links, or partial Turnstile setup keeps signups closed without disabling existing sign-in or recovery codes. No policies are provided by this repository.
+
+For browser redirects and email links, set `PUBLIC_APP_ORIGIN=https://currencyfied.com` (HTTPS origin only, no path/query/hash), or the public HTTPS origin of the environment you are setting up. Use that exact hostname in the browser. These settings apply to both the Worker and Node standby. Supply Cloudflare settings as deployment-managed vars or Worker bindings; `npx wrangler secret put NAME` can set any binding interactively, including non-sensitive auth settings, without committing it. For Node, use its private environment file. Do not put client secrets or email keys in Git, chat, browser code, or `VITE_*` variables.
+
+| Feature | Operator setup |
+| --- | --- |
+| Google | Create a Web application OAuth client and set its consent screen in Google Cloud. Register the exact callback `https://currencyfied.com/api/auth/oauth/google/callback` (GET). Set `GOOGLE_OAUTH_CLIENT_ID` and the server secret `GOOGLE_OAUTH_CLIENT_SECRET`. Enable production access only after any required Google consent-screen steps. See [Google OpenID Connect](https://developers.google.com/identity/openid-connect/reference). |
+| Apple | Set up Sign in with Apple, its primary App ID and web Services ID in Apple Developer. Register the website domain and exact return URL `https://currencyfied.com/api/auth/oauth/apple/callback` (Apple submits a form POST). Set `APPLE_OAUTH_CLIENT_ID` to the Services ID and `APPLE_OAUTH_CLIENT_SECRET` to the operator-generated Apple client-secret JWT, **not** the private signing key. Rotate that secret before it expires. See [Apple web setup](https://developer.apple.com/documentation/signinwithapple/incorporating-sign-in-with-apple-into-other-platforms) and [token configuration](https://developer.apple.com/documentation/SigninwithAppleRESTAPI/Generate-and-validate-tokens). |
+| Email verification and password reset | Verify a transactional sender domain in Resend, turn off click/open tracking, and set `RESET_EMAIL_FROM` to a plain address at that domain. Create a domain-scoped sending key and store it as `RESEND_API_KEY`. After approving the mail service and its data handling, set `EMAIL_RECOVERY_ENABLED=1`. For Apple Hide My Email addresses, register the outgoing mail source with [Apple Private Email Relay](https://developer.apple.com/help/account/capabilities/configure-private-email-relay-service/). See [Resend domain setup](https://resend.com/docs/dashboard/domains/introduction). |
+
+Provider accounts are identified by the provider and its stable subject, not by their email address. If a local account already uses the same email, the app does not automatically link or replace it. Keep the same provider client ID when rotating credentials or restoring provider accounts. On standby, either use an approved callback for the standby hostname with the same client IDs or leave the provider disabled there. A provider account can use its saved recovery code to set an email password later if desired.
+
+Email resets only work for verified addresses. A provider's authoritative email assertion can verify the address at signup; other users can follow the verification link while signed in to the same account, or ask for a fresh link in Settings. Existing unverified addresses have not been silently enrolled. Reset links are one-use, expire in 20 minutes, and revoke existing sessions and rotate the recovery code after a successful change. If email recovery is not configured, saved recovery codes still work without an email service.
+
+Test each enabled feature against an isolated HTTPS staging deployment before allowing public signup. Verify both providers' signup and repeat sign-in, a verification and reset with a test mailbox, and the recovery-code flow. Keep the staging database, provider settings and test mail separate from production. The ordinary local test suite uses synthetic policies and mocked provider/email calls.
+
 ## 3. Your first run
 1. Open a pull request review, merge when you are satisfied (the Cloudflare deploy runs from `main`).
-2. Open `https://currencyfied.com`, choose *Create an account*, and in *Original journal password* enter your existing vault password to move the existing journal into your account (possible once). Save the recovery code shown.
+2. After setting up approved policies and opening signup (section 2.7), open `https://currencyfied.com` and choose *Create an account*. If you have an original vault, use email registration and enter its existing password under *Original journal password* to move the journal into the account (possible once). Save the displayed recovery code.
 3. Accounts, Connect MT5 account: enter login, server and the **Investor** password. The status goes *Verifying login*, then *Connected* after the next runner pass (run the workflow by hand with `mode = queue` for an immediate pass).
 
 ## 4. Day-to-day operation
 - **Sync**: each account has its own schedule (hourly to daily). A failing account never blocks others; the user sees the reason and what to do. Failures that retrying cannot fix (wrong password, expired account) pause that account until the user reconnects.
-- **Users**: sign-up, sign-in, password change, delete account (erases all of that user's data, screenshots and stored passwords) are self-service. Lost password: recovery code on the sign-in screen. There is no email service (free), so there are no reset emails.
+- **Users**: sign-up, sign-in, password change, delete account (erases all of that user's data, screenshots and stored passwords) are self-service. Lost password: use the saved recovery code, or use email recovery if it is enabled and your address is verified.
 - **Logs**: Cloudflare dashboard, Workers, Logs. GitHub: Actions, *MT5 Managed Sync* run summary shows synced/failed counts. Passwords are redacted and never logged.
 - **Rotating secrets**: `WORKER_TOKEN`: set the new value in Cloudflare and GitHub. `BACKUP_TOKEN`: Cloudflare and the VM `.env`. `SESSION_SIGNING_SECRET`: sign everyone out. `CREDENTIAL_ENCRYPTION_KEY`: do not rotate casually; stored MT5 passwords become unreadable and users must reconnect.
 
@@ -133,7 +151,7 @@ Figures below come from the vendors' documentation as of this review; confirm th
 Allowances change. Re-check GitHub, Cloudflare and Oracle pricing pages quarterly.
 
 ## 7. Security model
-- Passwords: users' own passwords are salted, slow-hashed; sessions are HttpOnly, SameSite=Strict, Secure cookies with CSRF protection; sign-in, sign-up and worker endpoints are rate-limited per instance (a burst can slip past across instances, so enable Turnstile if abuse appears).
+- Passwords: users' own passwords are salted, slow-hashed; sessions are HttpOnly, SameSite=Strict, Secure cookies with CSRF protection; signup and email requests use registry-backed limits; existing password sign-in and worker limits are per instance. Turnstile can add a signup bot check.
 - Isolation: each user has a separate database; the session cookie names the user's store and is signed; every request is checked against that user's own session table. Automated tests cover forged cookies, cross-user reads and writes, and deletion.
 - MT5 credentials: encrypted with AES-256-GCM, a key derived per user, per account and per password type; the master key exists only as a Worker secret (never in the database, Git or the browser). Investor password is the default. A Master password is accepted only with explicit consent, is stored only if the user ticks that consent, and "import once" deletes it after the first successful import (or after 24 hours unused). A password labelled Investor that turns out to allow trading is refused and deleted.
 - Read-only: LedgerFX never sends orders. The collector uses history and account-info calls only.

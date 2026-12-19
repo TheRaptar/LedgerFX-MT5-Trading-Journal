@@ -51,7 +51,26 @@ export function sanitizeDetail(text: unknown): string | null {
   return cleaned || null;
 }
 
-export interface NewUserInput { userId: string; email: string; displayName: string; password: string }
+export interface NewUserInput {
+  userId: string; email: string; displayName: string; password: string;
+  policy?: { termsUrl: string; privacyUrl: string };
+  oauthIdentity?: string;
+  emailVerified?: boolean;
+}
+
+function authMeta(db: SyncDb): { email_verified?: number; oauth_identity?: string | null } | undefined {
+  return db.prepare('SELECT email_verified, oauth_identity FROM user_auth_meta WHERE id = 1').get();
+}
+
+function rotatePassword(db: SyncDb, newPassword: string, event: string): { recoveryCode: string } {
+  const recoveryCode = newRecoveryCode();
+  db.prepare('UPDATE user_profile SET password_hash = ?, recovery_hash = ? WHERE id = 1')
+    .run(hashPassword(newPassword), hashRecovery(recoveryCode));
+  db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset'");
+  db.exec('DELETE FROM auth_sessions');
+  appendAuditLog(db, event, 'Auth', 'Password reset; recovery code rotated and all sessions ended.');
+  return { recoveryCode };
+}
 
 function writeProfile(db: SyncDb, input: NewUserInput): string {
   const recoveryCode = newRecoveryCode();
@@ -59,6 +78,10 @@ function writeProfile(db: SyncDb, input: NewUserInput): string {
     `INSERT INTO user_profile (id, user_id, email, display_name, password_hash, recovery_hash, created_at)
      VALUES (1, ?, ?, ?, ?, ?, ?)`,
   ).run(input.userId, input.email, input.displayName, hashPassword(input.password), hashRecovery(recoveryCode), new Date().toISOString());
+  db.prepare(`INSERT OR REPLACE INTO user_auth_meta
+    (id, email_verified, oauth_identity, policy_terms_url, policy_privacy_url, policy_accepted_at)
+    VALUES (1, ?, ?, ?, ?, ?)`).run(input.emailVerified ? 1 : 0, input.oauthIdentity ?? null,
+      input.policy?.termsUrl ?? null, input.policy?.privacyUrl ?? null, input.policy ? new Date().toISOString() : null);
   // Sessions last a week of inactivity by default for hosted accounts; the user can change it in Settings.
   saveUserSettings(db, { sessionTimeoutMinutes: 7 * 24 * 60 });
   return recoveryCode;
@@ -66,19 +89,19 @@ function writeProfile(db: SyncDb, input: NewUserInput): string {
 
 /** Everything a user owns, except live login sessions. Order matters little: no foreign keys are enforced on restore. */
 export const BACKUP_TABLES = [
-  'app_meta', 'user_profile', 'mt5_accounts', 'mt5_credentials', 'mt5_deals', 'mt5_open_positions', 'balance_operations',
+  'app_meta', 'user_profile', 'user_auth_meta', 'mt5_accounts', 'mt5_credentials', 'mt5_deals', 'mt5_open_positions', 'balance_operations',
   'trade_journals', 'daily_journals', 'periodic_reviews', 'calendar_events', 'audit_logs', 'trade_screenshots', 'chart_drawings',
 ] as const;
 
 export const userOps = {
   profileInfo(db: SyncDb, _ctx: UserCtx) {
     const p = db.prepare('SELECT user_id, email, display_name, created_at FROM user_profile WHERE id = 1').get() as any;
-    return p ? { userId: String(p.user_id), email: String(p.email), displayName: String(p.display_name), createdAt: String(p.created_at) } : null;
+    return p ? { userId: String(p.user_id), email: String(p.email), displayName: String(p.display_name), createdAt: String(p.created_at), emailVerified: authMeta(db)?.email_verified === 1 } : null;
   },
 
   initUser(db: SyncDb, _ctx: UserCtx, input: NewUserInput): { recoveryCode: string } {
     if (db.prepare('SELECT 1 FROM user_profile WHERE id = 1').get()) throw new Error('Store already belongs to a user.');
-    return { recoveryCode: writeProfile(db, input) };
+    return db.transaction(() => ({ recoveryCode: writeProfile(db, input) }))();
   },
 
   /** Turns the original single-owner journal into the first user, keeping all its data. */
@@ -88,17 +111,27 @@ export const userOps = {
     const stored = (db.prepare('SELECT value FROM app_meta WHERE key = ?').get('owner_password_hash') as any)?.value as string | undefined;
     const ok = envPass ? timingSafeStringEqual(vaultPassword, envPass) : stored ? verifyPassword(vaultPassword, stored) : false;
     if (!ok) return null;
-    const recoveryCode = writeProfile(db, input);
-    db.prepare("DELETE FROM app_meta WHERE key = 'owner_password_hash'").run();
-    db.exec('DELETE FROM auth_sessions');
-    appendAuditLog(db, 'LEGACY_ADOPTED', 'Auth', 'Original single-owner journal converted to a user account.');
-    return { recoveryCode };
+    return db.transaction(() => {
+      const recoveryCode = writeProfile(db, input);
+      db.prepare("DELETE FROM app_meta WHERE key = 'owner_password_hash'").run();
+      db.exec('DELETE FROM auth_sessions');
+      appendAuditLog(db, 'LEGACY_ADOPTED', 'Auth', 'Original single-owner journal converted to a user account.');
+      return { recoveryCode };
+    })();
   },
 
   checkLogin(db: SyncDb, _ctx: UserCtx, password: string): { ok: boolean; displayName?: string } {
     const p = db.prepare('SELECT password_hash, display_name FROM user_profile WHERE id = 1').get() as any;
     if (!p) return { ok: false };
     return verifyPassword(password, String(p.password_hash)) ? { ok: true, displayName: String(p.display_name) } : { ok: false };
+  },
+
+  loginWithPassword(db: SyncDb, ctx: UserCtx, password: string): { token: string; displayName: string } | null {
+    // Serialize password authentication with password reset/session revocation in this tenant.
+    return db.transaction(() => {
+      const checked = userOps.checkLogin(db, ctx, password);
+      return checked.ok ? { ...userOps.startSession(db, ctx), displayName: checked.displayName ?? '' } : null;
+    })();
   },
 
   startSession(db: SyncDb, _ctx: UserCtx): { token: string } {
@@ -120,21 +153,57 @@ export const userOps = {
   },
 
   recover(db: SyncDb, _ctx: UserCtx, code: string, newPassword: string): { recoveryCode: string } | null {
-    const p = db.prepare('SELECT recovery_hash FROM user_profile WHERE id = 1').get() as any;
-    if (!p || !timingSafeStringEqual(hashRecovery(code), String(p.recovery_hash))) return null;
-    const recoveryCode = newRecoveryCode();
-    db.prepare('UPDATE user_profile SET password_hash = ?, recovery_hash = ? WHERE id = 1').run(hashPassword(newPassword), hashRecovery(recoveryCode));
-    db.exec('DELETE FROM auth_sessions');
-    appendAuditLog(db, 'PASSWORD_RECOVERED', 'Auth', 'Password reset with recovery code; all sessions ended.');
-    return { recoveryCode };
+    return db.transaction(() => {
+      const p = db.prepare('SELECT recovery_hash FROM user_profile WHERE id = 1').get() as any;
+      if (!p || !timingSafeStringEqual(hashRecovery(code), String(p.recovery_hash))) return null;
+      return rotatePassword(db, newPassword, 'PASSWORD_RECOVERED');
+    })();
+  },
+
+  oauthIdentity(db: SyncDb, _ctx: UserCtx): string | null {
+    return authMeta(db)?.oauth_identity ?? null;
+  },
+
+  issueAuthToken(db: SyncDb, _ctx: UserCtx, purpose: 'reset' | 'verify', hash: string, expires: number): boolean {
+    return db.transaction(() => {
+      if (!db.prepare('SELECT 1 FROM user_profile WHERE id = 1').get()) return false;
+      if ((authMeta(db)?.email_verified === 1) !== (purpose === 'reset')) return false;
+      if (db.prepare('SELECT 1 FROM user_auth_tokens WHERE purpose = ? AND expires_at > ?').get(purpose, Date.now())) return false;
+      db.prepare('INSERT OR REPLACE INTO user_auth_tokens (purpose, token_hash, expires_at) VALUES (?, ?, ?)').run(purpose, hash, expires);
+      return true;
+    })();
+  },
+
+  discardAuthToken(db: SyncDb, _ctx: UserCtx, purpose: 'reset' | 'verify', hash: string): void {
+    db.prepare('DELETE FROM user_auth_tokens WHERE purpose = ? AND token_hash = ?').run(purpose, hash);
+  },
+
+  resetWithEmail(db: SyncDb, _ctx: UserCtx, hash: string, newPassword: string): { recoveryCode: string } | null {
+    return db.transaction(() => {
+      if (authMeta(db)?.email_verified !== 1 || !db.prepare("SELECT 1 FROM user_auth_tokens WHERE purpose = 'reset' AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return null;
+      return rotatePassword(db, newPassword, 'PASSWORD_RESET_EMAIL');
+    })();
+  },
+
+  verifyEmail(db: SyncDb, ctx: UserCtx, hash: string, sessionToken: string): boolean {
+    return db.transaction(() => {
+      if (!userOps.verifySession(db, ctx, sessionToken) ||
+          !db.prepare("SELECT 1 FROM user_auth_tokens WHERE purpose = 'verify' AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return false;
+      db.prepare('INSERT INTO user_auth_meta (id, email_verified) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET email_verified = 1').run();
+      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'verify'");
+      return true;
+    })();
   },
 
   changePassword(db: SyncDb, ctx: UserCtx, current: string, next: string): boolean {
-    if (!userOps.checkLogin(db, ctx, current).ok) return false;
-    db.prepare('UPDATE user_profile SET password_hash = ? WHERE id = 1').run(hashPassword(next));
-    db.exec('DELETE FROM auth_sessions');
-    appendAuditLog(db, 'PASSWORD_CHANGED', 'Auth', 'Password changed; all sessions ended.');
-    return true;
+    return db.transaction(() => {
+      if (!userOps.checkLogin(db, ctx, current).ok) return false;
+      db.prepare('UPDATE user_profile SET password_hash = ? WHERE id = 1').run(hashPassword(next));
+      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset'");
+      db.exec('DELETE FROM auth_sessions');
+      appendAuditLog(db, 'PASSWORD_CHANGED', 'Auth', 'Password changed; all sessions ended.');
+      return true;
+    })();
   },
 
   /** Permanently deletes everything this user stored, including encrypted credentials. */
@@ -142,7 +211,7 @@ export const userOps = {
     if (!userOps.checkLogin(db, ctx, password).ok) return false;
     for (const t of [
       'mt5_credentials', 'trade_screenshots', 'mt5_deals', 'mt5_open_positions', 'balance_operations', 'trade_journals', 'daily_journals',
-      'periodic_reviews', 'calendar_events', 'mt5_accounts', 'audit_logs', 'auth_sessions', 'user_profile', 'app_meta',
+      'periodic_reviews', 'calendar_events', 'mt5_accounts', 'audit_logs', 'auth_sessions', 'user_profile', 'user_auth_tokens', 'user_auth_meta', 'app_meta',
     ]) {
       db.exec(`DELETE FROM ${t}`);
     }
@@ -160,6 +229,7 @@ export const userOps = {
   importAll(db: SyncDb, _ctx: UserCtx, dump: { version?: number; tables?: Record<string, Array<Record<string, unknown>>> }): Array<{ accountId: string; nextDueUtc: string }> {
     if (!dump || dump.version !== 1 || typeof dump.tables !== 'object' || !dump.tables) throw new Error('Not a CurrencyFied backup.');
     db.transaction(() => {
+      db.exec('DELETE FROM user_auth_tokens');
       for (const t of BACKUP_TABLES) db.exec(`DELETE FROM ${t}`);
       for (const t of BACKUP_TABLES) {
         for (const row of dump.tables![t] ?? []) {

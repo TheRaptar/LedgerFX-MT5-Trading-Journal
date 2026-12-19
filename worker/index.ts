@@ -1,7 +1,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { initializeDatabase, tenantDbStore } from '../server/db.ts';
 import { registerRoutes, securityHeaders } from '../server/routes.ts';
-import { createGateway, type GatewayHost, type GatewayRequest } from '../server/gateway.ts';
+import { authConfigFromEnv, createGateway, type GatewayHost, type GatewayRequest } from '../server/gateway.ts';
 import { initRegistrySchema, registryOps, type RegistryOpName } from '../server/registry.ts';
 import { setQueueNotifier, userOps, type UserOpName } from '../server/userStore.ts';
 import { wakeWorker } from '../server/wake.ts';
@@ -112,7 +112,9 @@ function getGateway(env: Env): { gateway: Gateway; host: GatewayHost } | { missi
     .filter(([, v]) => typeof v !== 'string' || (v as string).length < 32)
     .map(([k]) => k);
   if (missing.length) return { missing };
-  const key = `${env.SESSION_SIGNING_SECRET}|${env.WORKER_TOKEN ?? ''}|${env.BACKUP_TOKEN ?? ''}|${env.TURNSTILE_SECRET ?? ''}|${env.REGISTRATION_OPEN ?? ''}`;
+  const authConfig = authConfigFromEnv(env);
+  const key = JSON.stringify([env.SESSION_SIGNING_SECRET, env.WORKER_TOKEN, env.BACKUP_TOKEN,
+    env.TURNSTILE_SECRET, env.REGISTER_LIMIT_PER_HOUR, env.LEDGERFX_LEGACY_STORE, authConfig]);
   if (!cached || cached.key !== key) {
     const host = makeHost(env);
     cached = {
@@ -123,7 +125,7 @@ function getGateway(env: Env): { gateway: Gateway; host: GatewayHost } | { missi
         workerToken: typeof env.WORKER_TOKEN === 'string' && env.WORKER_TOKEN ? env.WORKER_TOKEN : undefined,
         backupToken: typeof env.BACKUP_TOKEN === 'string' && env.BACKUP_TOKEN ? env.BACKUP_TOKEN : undefined,
         turnstileSecret: typeof env.TURNSTILE_SECRET === 'string' && env.TURNSTILE_SECRET ? env.TURNSTILE_SECRET : undefined,
-        registrationOpen: env.REGISTRATION_OPEN !== 'false',
+        ...authConfig,
         registerLimitPerHour: Number(env.REGISTER_LIMIT_PER_HOUR) || undefined,
       }),
     };
@@ -168,11 +170,21 @@ export default {
     let body: unknown = {};
     if ((segs[1] === 'auth' || segs[1] === 'worker') && request.method !== 'GET') {
       const text = await request.text();
-      if (text.length > 25 * 1024 * 1024) return jsonRes(413, { error: 'Request body too large.' });
-      try { body = text.trim() ? JSON.parse(text) : {}; } catch { return jsonRes(400, { error: 'Invalid JSON body.' }); }
+      if (url.pathname === '/api/auth/oauth/apple/callback') {
+        if (headers['content-type']?.split(';')[0].trim() !== 'application/x-www-form-urlencoded') return jsonRes(415, { error: 'Invalid callback content type.' });
+        if (text.length > 12 * 1024) return jsonRes(413, { error: 'Request body too large.' });
+        const form = new URLSearchParams(text);
+        for (const key of ['state', 'code', 'error']) if (form.getAll(key).length > 1) return jsonRes(400, { error: 'Invalid callback parameters.' });
+        body = Object.fromEntries(form);
+      } else {
+        const limit = segs[1] === 'auth' ? 16 * 1024 : 25 * 1024 * 1024;
+        if (text.length > limit) return jsonRes(413, { error: 'Request body too large.' });
+        try { body = text.trim() ? JSON.parse(text) : {}; } catch { return jsonRes(400, { error: 'Invalid JSON body.' }); }
+      }
     }
     const gr: GatewayRequest = {
-      method: request.method, path: url.pathname, headers, body,
+      method: request.method, path: url.pathname, headers, body, query: url.searchParams,
+      defer: (work) => ctx.waitUntil(work),
       ip: headers['cf-connecting-ip'], secure: url.protocol === 'https:',
     };
 
