@@ -53,6 +53,13 @@ async function main() {
   const status = await closed.handle({ method: 'GET', path: '/api/auth/status', headers: {}, body: {}, secure: true });
   assert.equal((status?.body as any).registrationOpen, false);
   assert.equal((await closed.handle({ method: 'POST', path: '/api/auth/register', headers: { 'x-ledgerfx-csrf': '1' }, body: { ...form, ...policy }, secure: true }))?.status, 403);
+  // Either half of a bot-protection configuration alone must fail closed.
+  for (const partial of [{ turnstileSiteKey: 'public-fixture' }, { turnstileSecret: 'private-fixture' }]) {
+    const incomplete = createGateway(node.host, { ...cfg, ...partial });
+    const s = await incomplete.handle({ method: 'GET', path: '/api/auth/status', headers: {}, body: {}, secure: true });
+    assert.equal((s?.body as any).registrationOpen, false);
+    assert.equal((await incomplete.handle({ method: 'POST', path: '/api/auth/register', headers: { 'x-ledgerfx-csrf': '1' }, body: { ...form, ...policy }, secure: true }))?.status, 403);
+  }
   const app = express();
   app.use(express.json());
   app.use('/api', expressMultiUser(node.host, cfg, node.openStore));

@@ -14,8 +14,7 @@ less mt5_host_probe.sh      # read it first
 bash mt5_host_probe.sh
 ```
 
-Paste the output back into the chat. It reports architecture, CPU steal, RAM and swap, what Docker
-is already using, Wine availability, and a rule-of-thumb verdict.
+The full report includes process and container names. For a minimal report, run `bash mt5_host_probe.sh --summary` instead: this skips process/container names and external connectivity checks. Share only architecture, CPU sample, memory/swap, disk capacity and verdict. No passwords or tokens.
 
 ## One-terminal pilot (not yet validated on Oracle)
 

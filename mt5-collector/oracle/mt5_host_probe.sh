@@ -11,6 +11,14 @@
 # Usage:  bash mt5_host_probe.sh            (prints a report; safe to paste back into chat)
 set -u
 
+# Summary mode avoids process/container names and external reachability requests.
+SUMMARY=0
+case "${1:-}" in
+  '') ;;
+  --summary) SUMMARY=1 ;;
+  *) echo 'Usage: bash mt5_host_probe.sh [--summary]' >&2; exit 2 ;;
+esac
+
 hr() { printf '\n== %s ==\n' "$1"; }
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -20,7 +28,7 @@ hr "OS and CPU"
 . /etc/os-release 2>/dev/null && echo "OS: ${PRETTY_NAME:-unknown}"
 ARCH=$(uname -m); echo "Architecture: $ARCH"
 CORES=$(nproc 2>/dev/null || echo "?"); echo "Visible CPU cores: $CORES"
-grep -m1 'model name' /proc/cpuinfo 2>/dev/null || true
+if [ "$SUMMARY" -eq 0 ]; then grep -m1 'model name' /proc/cpuinfo 2>/dev/null || true; fi
 echo "Load average (1/5/15 min): $(cut -d' ' -f1-3 /proc/loadavg 2>/dev/null)"
 if have vmstat; then
   # 'st' (steal) shows CPU taken by the hypervisor; high values mean a throttled fractional OCPU.
@@ -34,11 +42,19 @@ SWAP_TOTAL_MB=$(awk '/SwapTotal/ {print int($2/1024)}' /proc/meminfo)
 SWAP_FREE_MB=$(awk '/SwapFree/ {print int($2/1024)}' /proc/meminfo)
 echo "RAM total: ${MEM_TOTAL_MB} MB   available now: ${MEM_AVAIL_MB} MB"
 echo "Swap total: ${SWAP_TOTAL_MB} MB   free: ${SWAP_FREE_MB} MB"
-echo "Top 8 processes by memory:"
-ps -eo pid,rss,comm --sort=-rss 2>/dev/null | head -9 | awk 'NR==1 {print; next} {printf "%s %6d MB %s\n", $1, $2/1024, $3}'
+if [ "$SUMMARY" -eq 0 ]; then
+  echo "Top 8 processes by memory:"
+  ps -eo pid,rss,comm --sort=-rss 2>/dev/null | head -9 | awk 'NR==1 {print; next} {printf "%s %6d MB %s\n", $1, $2/1024, $3}'
+fi
 
 hr "Disk"
-df -h / 2>/dev/null | tail -2
+if [ "$SUMMARY" -eq 1 ]; then
+  df -h --output=size,used,avail,pcent / 2>/dev/null
+else
+  df -h / 2>/dev/null | tail -2
+fi
+
+if [ "$SUMMARY" -eq 0 ]; then
 
 hr "Docker (what is already using this host)"
 if have docker; then
@@ -76,6 +92,8 @@ else
   echo "curl not installed; skipped"
 fi
 
+fi  # full probe only
+
 hr "Verdict (rule of thumb, not a guarantee)"
 VERDICT_OK=1
 if [ "$ARCH" != "x86_64" ]; then
@@ -87,7 +105,7 @@ if [ "$MEM_TOTAL_MB" -lt 1900 ]; then
   VERDICT_OK=0
 fi
 if [ "$MEM_AVAIL_MB" -lt 500 ]; then
-  echo "- Only ${MEM_AVAIL_MB} MB available right now: stop other services before a trial, or expect swapping."
+  echo "- Only ${MEM_AVAIL_MB} MB available right now: do not start the trial yet. Keep existing backup and sync services running."
   VERDICT_OK=0
 fi
 if [ "$SWAP_TOTAL_MB" -gt 0 ] && [ "$MEM_TOTAL_MB" -lt 1900 ]; then
@@ -99,4 +117,4 @@ else
   echo "- Resource limits above mean a trial is a test, not a plan. Measure RAM during the first history sync."
 fi
 echo
-echo "Done. Paste everything above back into chat (it contains no passwords or tokens)."
+echo "Done. Share only the architecture, memory/swap, CPU sample, disk capacity and verdict. Never share credentials."
