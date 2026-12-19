@@ -57,7 +57,7 @@ export function SettingsView({
       const payload = await api.eraseAllData();
       onRefreshBootstrap(payload);
       setConfirmErase(false);
-      setSavedMsg('All MT5 accounts, deals, and journal records have been permanently erased.');
+      setSavedMsg('Trading data has been erased from your active journal. Previous backups may expire separately.');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to erase trading data.');
     } finally {
@@ -72,7 +72,7 @@ export function SettingsView({
           Settings, Privacy & Audit Log
         </h1>
         <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
-          Configure time zones, British English date/currency formats, trading sessions, risk defaults, accessibility, and GDPR controls
+          Configure time zones, date/currency formats, trading sessions, risk defaults, accessibility, and data controls
         </p>
       </div>
 
@@ -442,13 +442,13 @@ export function SettingsView({
         </section>
       </form>
 
-      {/* Privacy Policy & GDPR Data Rights */}
+      {/* Privacy information and data controls */}
       <section className="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-lg p-6 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Shield className="w-4 h-4 text-slate-600 dark:text-slate-400" aria-hidden="true" />
             <h2 className="font-display text-base font-semibold text-slate-900 dark:text-slate-100">
-              Privacy Policy & GDPR Data Controls
+              Privacy & Data Controls
             </h2>
           </div>
           <button
@@ -456,44 +456,36 @@ export function SettingsView({
             onClick={() => setShowPrivacyPolicy((v) => !v)}
             className="text-xs text-blue-700 dark:text-blue-400 hover:underline"
           >
-            {showPrivacyPolicy ? 'Hide Privacy Notice' : 'Read Privacy Policy'}
+            {showPrivacyPolicy ? 'Hide data information' : 'How my data is handled'}
           </button>
         </div>
 
         <p className="text-xs text-slate-600 dark:text-slate-400 leading-relaxed">
           All trading records, journal entries, screenshots and daily reflections are kept in your own
-          private database, separate from every other user, and are never shared with third-party trackers.
-          Stored MT5 passwords are encrypted with AES-256-GCM using a key that is kept outside the database,
-          and are never written to logs or sent to your browser.
+          journal. In hosted multi-user mode, each account has a separate database.
+          Stored MT5 passwords are encrypted server-side; managed sync must decrypt them to connect to MT5.
         </p>
 
         {showPrivacyPolicy && (
           <div className="p-4 rounded-md bg-slate-50 dark:bg-slate-950 border border-slate-200 dark:border-slate-800 text-xs text-slate-600 dark:text-slate-300 space-y-2 leading-relaxed">
             <p>
-              <strong>Data Ownership & Local Storage:</strong> CurrencyFied is designed as a single-user
-              personal trading journal. Your account numbers, deal histories, and notes remain inside
-              your own environment.
+              <strong>Storage:</strong> Hosted journals store account information, trading history and notes on the service. A self-hosted installation uses its own database.
             </p>
             <p>
-              <strong>Read-Only Security:</strong> The portal never submits market or pending orders to
-              MetaTrader 5. Investor credentials are encrypted server-side using AES-256-GCM.
+              <strong>Read-only sync:</strong> CurrencyFied does not submit orders. Prefer an Investor Password, which cannot trade. A stored Master password can trade if exposed.
             </p>
             <p>
-              <strong>AI Analysis Transparency:</strong> Invoking AI Insights sends only anonymised
-              aggregate metrics and trade performance figures from your selected scope to the Gemini
-              API on demand; credentials and passwords are never transmitted.
+              <strong>Optional AI Insights:</strong> When configured and requested, Gemini receives selected trade details, performance metrics and journal/reflection content for retrospective analysis. Do not include confidential information in notes you submit for AI analysis.
             </p>
             <p>
-              <strong>UK GDPR / EU GDPR Rights:</strong> You may export a complete machine-readable
-              copy of your data at any time from the Reports tab, or permanently erase all stored data
-              below.
+              <strong>Data controls:</strong> Use Reports to export supported records. Erasing trading data below removes records from the active journal; previous backup copies may remain until their retention period ends. This control does not delete your sign-in account.
             </p>
           </div>
         )}
 
         <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3">
           <span className="text-xs text-slate-600 dark:text-slate-400">
-            GDPR Right to Erasure: permanently delete all linked MT5 accounts, deals, and journals.
+            Erase linked MT5 accounts, deals and journals from the active database.
           </span>
           {!confirmErase ? (
             <button
@@ -520,7 +512,7 @@ export function SettingsView({
                 onClick={handleEraseAll}
                 className="px-3.5 py-1.5 text-xs font-medium rounded-md bg-red-600 hover:bg-red-700 text-white disabled:opacity-60"
               >
-                {erasing ? 'Erasing...' : 'Confirm Permanent Erasure'}
+                {erasing ? 'Erasing...' : 'Confirm Trading Data Erasure'}
               </button>
             </div>
           )}

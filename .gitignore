@@ -16,3 +16,4 @@ mt5-collector/state/
 .dev.vars
 .wrangler
 .dev.vars
+dist-staging/

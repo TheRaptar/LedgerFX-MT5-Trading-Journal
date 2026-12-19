@@ -133,7 +133,7 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   const privacyUrl = httpsUrl(cfg.privacyUrl);
   const policy = termsUrl && privacyUrl && termsUrl !== privacyUrl ? { termsUrl, privacyUrl } : undefined;
   const registrationOpen = cfg.registrationOpen === true && Boolean(policy) &&
-    (!cfg.turnstileSecret || Boolean(cfg.turnstileSiteKey));
+    Boolean(cfg.turnstileSecret) === Boolean(cfg.turnstileSiteKey);
   const policyId = policy ? digest(JSON.stringify(policy)) : '';
   const appOrigin = httpsUrl(cfg.publicAppOrigin, true);
   const providers = appOrigin ? cfg.oauth ?? {} : {};
