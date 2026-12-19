@@ -57,7 +57,7 @@ Repository Settings, Secrets and variables, Actions:
 Keeping unused passwords in GitHub only adds risk (anyone with write access to the repository can read secrets through a workflow), so delete the "No" rows.
 
 #### Near-real-time sync
-The cloud runner is a free GitHub Windows machine that installs MetaTrader 5 on every run (about 3 to 5 minutes), so it can only run on a schedule or when someone presses Sync now. For trades to appear within about a minute of being opened or closed, the account owner runs the collector in **live mode** on a Windows PC that has MT5 open: `python collect_mt5.py --watch 30 --push-url <url> --no-csv`, or `install_auto_sync.ps1 -Live` to start it at sign-in. The Accounts page generates the URL and token (button "Live sync on my PC"). The open website notices new data within about 15 seconds.
+The cloud runner installs MetaTrader 5 on each run, so managed sync remains a scheduled/manual fallback. The preferred near-real-time pilot is the [event-triggered collector](../mt5-collector/README.md#event-triggered-live-sync-pilot): one continuously running Investor Password MT5 terminal, a small `OnTradeTransaction()` EA, native filesystem notifications and the existing incremental read-only HTTPS ingest. No fixed-interval trade polling for this pilot. The Accounts page provides a URL and scoped token. Test the real Oracle/Wine host before promising unattended latency; browser refresh and broker/network delays are separate. The legacy polling mode is still available for existing installations, but is not the planned Oracle method.
 
 ### 2.4 Oracle Cloud (reason: only you can create resources in your tenancy)
 In the Oracle console, using your own login in your own browser:

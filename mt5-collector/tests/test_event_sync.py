@@ -1,0 +1,145 @@
+"""Synthetic event-sync tests. No terminal, filesystem observer or broker required."""
+import io
+import sys
+import unittest
+from dataclasses import replace
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from collect_mt5 import build_arg_parser, main
+from collector.config import CollectorConfig
+from collector.event_sync import collect_on_signals, is_marker_event, SIGNAL_NAME, DEBOUNCE_SECONDS
+
+
+class FakeWake:
+    def __init__(self, idle_actions=()):
+        self.pending = False
+        self.idle_actions = list(idle_actions)
+        self.waits = 0
+
+    def set(self):
+        self.pending = True
+
+    def clear(self):
+        self.pending = False
+
+    def wait(self, _timeout):
+        self.waits += 1
+        if not self.pending:
+            if not self.idle_actions:
+                raise KeyboardInterrupt
+            action = self.idle_actions.pop(0)
+            if callable(action):
+                action()
+            elif action:
+                self.set()
+        return self.pending
+
+
+class EventTests(unittest.TestCase):
+    def setUp(self):
+        self.cfg = CollectorConfig(push_url="https://test.invalid/api/ingest/test",
+                                   confirm_investor_session=True, no_csv=True)
+        self.out = io.StringIO()
+        self.sleeps = []
+        self.calls = []
+
+    def drive(self, wake, codes, alive=lambda: True, during=None, max_cycles=None, clock=lambda: 0):
+        def run(config, output_stream):
+            self.calls.append(config)
+            if during:
+                during(len(self.calls))
+            output_stream.write("New deals : 1\n")
+            return codes[len(self.calls) - 1]
+
+        return collect_on_signals(self.cfg, wake, alive, run=run,
+                                  sleep=self.sleeps.append, clock=clock, max_cycles=max_cycles, out=self.out)
+
+    def test_idle_does_not_fetch_again(self):
+        wake = FakeWake([False, False, False])
+        self.assertEqual(self.drive(wake, [0]), 0)
+        self.assertEqual(len(self.calls), 1)
+        self.assertEqual(wake.waits, 5)
+        self.assertEqual(self.sleeps, [DEBOUNCE_SECONDS])
+
+    def test_event_after_idle_triggers_catchup(self):
+        wake = FakeWake([False, False, True])
+        self.assertEqual(self.drive(wake, [0, 0], max_cycles=2), 0)
+        self.assertEqual(len(self.calls), 2)
+        self.assertFalse(self.calls[0].skip_candles)
+        self.assertTrue(self.calls[1].skip_candles)
+
+    def test_event_during_import_preserved_and_burst_coalesced(self):
+        wake = FakeWake()
+        def during(n):
+            if n == 1:
+                for _ in range(10):
+                    wake.set()
+        self.assertEqual(self.drive(wake, [0, 0], during=during, max_cycles=2), 0)
+        self.assertEqual(len(self.calls), 2)
+        self.assertFalse(wake.pending)
+
+    def test_failure_retries_without_a_new_trade(self):
+        wake = FakeWake()
+        self.assertEqual(self.drive(wake, [1, 1, 0], max_cycles=3), 0)
+        self.assertEqual(self.sleeps, [DEBOUNCE_SECONDS, 2, 4])
+        self.assertIn("retrying this pending catch-up", self.out.getvalue())
+
+    def test_investor_refusal_stops(self):
+        self.assertEqual(self.drive(FakeWake(), [2]), 2)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_observer_failure_stops_instead_of_polling(self):
+        alive = iter([True, False])
+        self.assertEqual(self.drive(FakeWake([False]), [0], alive=lambda: next(alive)), 1)
+        self.assertEqual(len(self.calls), 1)
+
+    def test_candles_at_next_actual_event_not_a_periodic_run(self):
+        times = iter([0, 20, 800])
+        self.assertEqual(self.drive(FakeWake([True, True]), [0, 0, 0], max_cycles=3,
+                                    clock=lambda: next(times)), 0)
+        self.assertEqual([x.skip_candles for x in self.calls], [False, True, False])
+
+    def test_rejects_trading_session(self):
+        self.cfg = replace(self.cfg, session_policy="allow_trading_session")
+        with self.assertRaises(ValueError):
+            self.drive(FakeWake(), [0])
+
+    def test_marker_filter(self):
+        marker = Path("terminal/MQL5/Files") / SIGNAL_NAME
+        def event(kind, src, dest=None, directory=False):
+            return SimpleNamespace(event_type=kind, src_path=str(src), dest_path=dest, is_directory=directory)
+        self.assertTrue(is_marker_event(event("modified", marker), marker))
+        self.assertTrue(is_marker_event(event("moved", "x", str(marker)), marker))
+        self.assertFalse(is_marker_event(event("modified", "unrelated"), marker))
+        self.assertFalse(is_marker_event(event("opened", marker), marker))
+        self.assertFalse(is_marker_event(event("deleted", marker), marker))
+        self.assertFalse(is_marker_event(event("modified", marker, directory=True), marker))
+
+    def test_cli_modes_exclusive_and_confirmed(self):
+        with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+            build_arg_parser().parse_args(["--watch", "30", "--watch-events", SIGNAL_NAME])
+        with self.assertRaises(SystemExit), patch("sys.stderr", io.StringIO()):
+            main(["--watch-events", SIGNAL_NAME, "--push-url", self.cfg.push_url])
+        with patch("collector.event_sync.watch_trade_events", return_value=0) as watch:
+            self.assertEqual(main(["--watch-events", SIGNAL_NAME, "--push-url", self.cfg.push_url,
+                                   "--confirm-investor-session", "--session-policy", "investor_only"]), 0)
+            cfg = watch.call_args.args[0]
+            self.assertTrue(cfg.no_csv)
+            self.assertEqual(cfg.session_policy, "investor_only")
+
+    def test_ea_contains_transaction_handler_and_no_trade_or_network_calls(self):
+        source = (Path(__file__).resolve().parent.parent / "mql5/CurrencyFiedTradeEvents.mq5").read_text()
+        self.assertIn("void OnTradeTransaction(", source)
+        self.assertNotIn("OrderSend(", source)
+        self.assertNotIn("OrderSendAsync(", source)
+        self.assertNotIn("WebRequest(", source)
+        self.assertNotIn("HistorySelect(", source)
+        self.assertNotIn("#import", source)
+
+
+if __name__ == "__main__":
+    unittest.main()

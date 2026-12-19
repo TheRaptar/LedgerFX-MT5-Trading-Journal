@@ -49,14 +49,8 @@ trial pass. A 500 MB available-memory warning in the probe is a heuristic.
    export account details, or push records. If it fails, keep managed sync.
    A passing result reports a disabled trading flag, not proof of the password
    type; confirm the Investor Password in the MT5 UI before continuing.
-4. With manual investor confirmation, start the existing `collect_mt5.py`
-   with `--session-policy investor_only --watch 30 --confirm-investor-session`
-   and the existing per-account HTTPS ingest URL/token-file setup. Use a
-   test account or staging target first. Observe available RAM, swap and CPU
-   through initial history load and normal operation. Compare broker deal
-   times with journal arrival and check for duplicates after a restart.
-   The 30 seconds is the poll interval, not an arrival guarantee. Roll back
-   by stopping the pilot collector and terminal only; keep managed sync.
+4. With manual investor confirmation, follow the [event-triggered collector guide](../README.md#event-triggered-live-sync-pilot). Compile the read-only CurrencyFiedTradeEvents EA in MT5, attach one copy to a chart and start Windows Python with `--watch-events` pointing to the terminal-local marker. The EA uses `OnTradeTransaction()` to notify the collector; native file events wake it, rather than periodic trade polling. Startup and reconnect catch-up, plus retries of failed imports, preserve the existing duplicate-safe ingest. Its small connection-check timer does not read trade history.
+5. Use a separate test account and staging ingest URL/token. Confirm the EA can run under an actual Investor Password, notification delivery under Wine, IPC, idle no-history-fetch behaviour, and latency from a **naturally occurring** account event to the journal. Do not place orders for testing. Observe memory, swap and CPU, verify no duplicates after restart, and check reconnect recovery. If native notifications, EA events or resource headroom fail, stop this trial; do not silently revert it to 30-second polling. Keep scheduled managed sync as an independent fallback. Roll back by stopping the pilot collector and removing its EA/terminal only.
 
 ## If the pilot is too tight
 
