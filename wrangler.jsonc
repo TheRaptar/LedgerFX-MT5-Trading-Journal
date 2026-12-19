@@ -24,6 +24,10 @@
   ],
   "vars": {
     "APP_URL": "https://currencyfied.com",
+    "PUBLIC_APP_ORIGIN": "https://currencyfied.com",
+    "AUTH_TERMS_URL": "https://currencyfied.com/policies/terms-2026-12-19.html",
+    "AUTH_PRIVACY_URL": "https://currencyfied.com/policies/privacy-2026-12-19.html",
+    "REGISTRATION_OPEN": "true",
     "LEDGERFX_MULTIUSER": "1",
     "LEDGERFX_LEGACY_STORE": "primary"
   },
