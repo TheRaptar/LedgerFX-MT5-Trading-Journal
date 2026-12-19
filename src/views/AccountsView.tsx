@@ -100,7 +100,7 @@ const CONNECTION_DESCRIPTIONS: Record<ConnectionChoice, string> = {
 
 function buildCollectorCommands(token: string, ingestUrl: string) {
   return {
-    live: `$env:LEDGERFX_INGEST_TOKEN = "${token}"\npython collect_mt5.py --watch 30 --confirm-investor-session --push-url "${ingestUrl}" --no-csv`,
+    live: `$env:LEDGERFX_INGEST_TOKEN = "${token}"\n$marker = Read-Host "Full path to the EA marker (CurrencyFied.trade-signal)"\n$terminal = Read-Host "Full path to terminal64.exe"\npython collect_mt5.py --watch-events "$marker" --terminal-path "$terminal" --confirm-investor-session --session-policy investor_only --push-url "${ingestUrl}" --no-csv`,
     powershell: `$env:LEDGERFX_INGEST_TOKEN = "${token}"\npython collect_mt5.py --mode full --push-url "${ingestUrl}" --no-csv`,
     cmd: `set LEDGERFX_INGEST_TOKEN=${token}\npython collect_mt5.py --mode full --push-url "${ingestUrl}" --no-csv`,
   };
@@ -648,7 +648,7 @@ export function AccountsView({
                         {collectorBusyId === acc.id
                           ? 'Generating...'
                           : acc.connectionType === 'managed'
-                            ? 'Live sync on my PC'
+                            ? 'Set up event-triggered sync'
                             : acc.hasIngestToken
                               ? 'Rotate Collector Token'
                               : 'Generate Collector Token'}
@@ -781,15 +781,15 @@ export function AccountsView({
                     </div>
                     <ol className="list-decimal pl-5 space-y-1 text-slate-700 dark:text-slate-300">
                       <li>On Windows, open MetaTrader 5 and sign in to this account with the Investor (read-only) password.</li>
-                      <li>Open a terminal in the <span className="font-mono">mt5-collector</span> folder (Python 3.10+ and <span className="font-mono">pip install MetaTrader5</span>).</li>
-                      <li>For near-real-time updates paste the <strong>Live mode</strong> command: new and closed trades reach CurrencyFied within about a minute while MT5 and this window stay open. A one-off sync is below if you only need a refresh. Duplicates are never created.</li>
-                      <li>To start live mode automatically at sign-in, run <span className="font-mono">install_auto_sync.ps1 -Live</span> instead.</li>
+                      <li>From the <span className="font-mono">mt5-collector</span> folder, install Python 3.10+ dependencies with <span className="font-mono">python -m pip install -r requirements-events.txt</span>.</li>
+                      <li>Follow the <a className="underline" href="https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/blob/main/mt5-collector/README.md#event-triggered-live-sync-pilot" target="_blank" rel="noreferrer">event setup guide</a> to compile and attach the read-only EA on one MT5 chart, then find its marker file in that terminal's MQL5/Files folder.</li>
+                      <li>Run the <strong>Event-triggered pilot</strong> command and supply the actual marker and terminal paths. Imports are triggered by trade events plus startup/reconnect catch-up. Keep MT5 and the collector running. Oracle/Wine support needs live validation; no fixed latency is promised.</li>
                     </ol>
                     {(() => {
                       const cmds = buildCollectorCommands(collectorInfo.token, collectorInfo.ingestUrl);
                       return (
                         <div className="space-y-2">
-                          {([['live', 'Live mode (checks every 30 seconds, keep the window open)', cmds.live], ['powershell', 'One-off sync (PowerShell)', cmds.powershell], ['cmd', 'One-off sync (Command Prompt)', cmds.cmd]] as const).map(
+                          {([['live', 'Event-triggered pilot (PowerShell)', cmds.live], ['powershell', 'One-off sync (PowerShell)', cmds.powershell], ['cmd', 'One-off sync (Command Prompt)', cmds.cmd]] as const).map(
                             ([key, label, text]) => (
                               <div key={key}>
                                 <div className="flex items-center justify-between mb-1">

@@ -580,12 +580,19 @@ def build_arg_parser() -> argparse.ArgumentParser:
             "and brokers that issue no Investor password; read-only use of a trading-capable credential."
         ),
     )
-    parser.add_argument(
+    live_mode = parser.add_mutually_exclusive_group()
+    live_mode.add_argument(
         "--watch",
         type=int,
         default=0,
         metavar="SECONDS",
         help=f"Live mode: keep running and push new trades every SECONDS (minimum {MIN_WATCH_SECONDS}). Needs --push-url; always incremental.",
+    )
+    live_mode.add_argument(
+        "--watch-events",
+        type=Path,
+        metavar="MARKER",
+        help="Event-driven sync on the EA-created CurrencyFied.trade-signal file; no periodic history polling.",
     )
     parser.add_argument(
         "--generate-sample",
@@ -623,6 +630,13 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         token_file=args.token_file,
         no_csv=args.no_csv,
     )
+    if args.watch_events is not None:
+        if not args.push_url or not args.confirm_investor_session or args.session_policy != "investor_only":
+            parser.error("--watch-events needs --push-url, --confirm-investor-session and investor_only.")
+        if args.mode != "incremental" or args.from_date or args.to_date:
+            parser.error("--watch-events needs incremental mode without fixed dates.")
+        from collector.event_sync import watch_trade_events
+        return watch_trade_events(replace(config, no_csv=True), args.watch_events, run=run_collection)
     if args.watch:
         if not args.push_url:
             parser.error("--watch needs --push-url (live mode pushes to CurrencyFied).")

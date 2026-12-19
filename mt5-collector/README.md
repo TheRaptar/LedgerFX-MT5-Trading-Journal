@@ -153,7 +153,25 @@ itself can trade, so keep it only in encrypted secrets, prefer demo/challenge ac
 Set repository variable `MT5_SYNC_ENABLED=true` to turn on the 3-hourly scheduled sync.
 
 
-## Live mode (near-real-time)
+## Event-triggered live sync pilot
+
+This option uses the MQL5 `OnTradeTransaction()` callback. It does not poll deals every 30 seconds. The small read-only EA only emits a local marker; it has no MT5 password, ingest token, trade request, web request or account data in the marker. The existing Python collector uses native Windows filesystem notifications (no polling fallback) to run a serial incremental import through the existing scoped HTTPS API.
+
+1. On the dedicated Windows terminal (or the approved x86 Wine pilot), manually confirm an Investor Password login, with account trading disabled.
+2. Inside MT5 choose File → Open Data Folder. Copy `mql5/CurrencyFiedTradeEvents.mq5` from this repository into that terminal's `MQL5/Experts` directory. Open it in MetaEditor and compile, review its source, and attach **one** instance to a chart. Do not enable trading permissions, DLLs or WebRequest. Verify that `MQL5/Files/CurrencyFied.trade-signal` appears. The marker is terminal-local, not in the shared Common folder.
+3. In the same Windows Python environment, from the collector folder, install `python -m pip install -r requirements-events.txt` (for Wine use x64 Windows Python in that exact Wine prefix).
+4. Generate a scoped collector token and HTTPS ingest URL for a **test** account in the isolated CurrencyFied environment. Save the token privately in a file readable by this operator only. Substitute actual Windows paths for the marker and terminal, and the staging ingest URL:
+
+   ```powershell
+   python collect_mt5.py --watch-events "C:\path\to\terminal-data\MQL5\Files\CurrencyFied.trade-signal" --terminal-path "C:\path\to\terminal64.exe" --confirm-investor-session --session-policy investor_only --push-url "https://your-staging-host/api/ingest/<accountId>" --token-file "C:\private\ingest-token.txt" --no-csv
+   ```
+
+5. It catches up once at startup, then waits for a transaction event. An event burst can cause one import; events arriving during a read request another catch-up. Failed imports retry with bounded backoff; the existing checkpoint and server deduplication protect repeats. A connection-only EA timer signals after reconnect and retries an unsuccessful marker write; it does not repeatedly import. Candles can refresh at a later actual event, not on a fixed interval. The website's display-refresh time is separate.
+6. Verify that an actual incident-free investor session delivers naturally occurring broker transactions (open/close, partial fills, corrections as supported by existing ingest). Do not place test trades; observe natural events on an authorized test account. Test idle, reconnect, restart, failure backoff and duplicate safety. If native events cannot work under Wine, stop and keep managed sync; do not silently start a timed live loop. Existing ingest upserts records; broker-side deal deletion/reconstruction is not guaranteed by this pilot.
+
+**Not validated on real MT5/Wine yet.** Python tests simulate the signals/MT5 client. MetaEditor compilation, investor-session callback delivery and native Windows notifications under Wine are mandatory live pilot gates. No fixed end-to-end latency is promised. One terminal must remain running for each test/account. Keep the scheduled managed collector active until validation.
+
+## Legacy polling mode (optional compatibility only, not the Oracle event pilot)
 
 `python collect_mt5.py --watch 30 --confirm-investor-session --push-url "<ingest url>" --no-csv`
 
