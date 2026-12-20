@@ -18,6 +18,51 @@ from collector.event_sync import collect_on_signals, is_marker_event, SIGNAL_NAM
 
 class NativeMarkerTest(unittest.TestCase):
     @unittest.skipUnless(sys.platform == "win32", "Requires Windows directory notifications")
+    def test_two_terminals_with_identical_marker_names(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from threading import Event
+        from collector.event_sync import watch_trade_events
+
+        with tempfile.TemporaryDirectory() as directory:
+            paths = [Path(directory) / name / SIGNAL_NAME for name in ("first", "second")]
+            ready = [Event(), Event()]
+            delivered = [Event(), Event()]
+            calls = [[], []]
+            deadline = time.monotonic() + 25
+
+            def observe(index):
+                config = CollectorConfig(push_url=f"https://test.invalid/api/ingest/{index}",
+                                         confirm_investor_session=True, no_csv=True,
+                                         expected_account=(str(index + 1), "Demo"))
+
+                def consume(current, **kwargs):
+                    calls[index].append((current.expected_account, paths[index].read_bytes()))
+                    if len(calls[index]) == 1:
+                        ready[index].set()
+                        return 0
+                    delivered[index].set()
+                    return 2
+
+                return watch_trade_events(config, paths[index], run=consume, out=io.StringIO(),
+                                          health_check=lambda: time.monotonic() < deadline)
+
+            for path in paths:
+                path.parent.mkdir()
+                path.write_bytes(bytes(8))
+            with ThreadPoolExecutor(max_workers=2) as pool:
+                workers = [pool.submit(observe, i) for i in range(2)]
+                for event in ready:
+                    self.assertTrue(event.wait(5))
+                paths[0].write_bytes((1).to_bytes(8, "little"))
+                self.assertTrue(delivered[0].wait(5))
+                self.assertFalse(delivered[1].wait(0.6))
+                paths[1].write_bytes((2).to_bytes(8, "little"))
+                for i, worker in enumerate(workers):
+                    self.assertEqual(worker.result(timeout=10), 2)
+                    account = (str(i + 1), "Demo")
+                    self.assertEqual(calls[i], [(account, bytes(8)), (account, (i + 1).to_bytes(8, "little"))])
+
+    @unittest.skipUnless(sys.platform == "win32", "Requires Windows directory notifications")
     def test_marker_written_during_catchup_wakes_native_observer(self):
         from collector.event_sync import watch_trade_events
 

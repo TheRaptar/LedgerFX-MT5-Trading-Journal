@@ -63,7 +63,7 @@ jobs:
           Copy-Item 'C:\Program Files\MetaTrader 5' $portable -Recurse
           $terminal = Join-Path $portable 'terminal64.exe'
           $process = Start-Process -FilePath $terminal -ArgumentList '/portable' -PassThru
-          $env:CF_SMOKE_TERMINAL = $terminal
+          $env:CF_SMOKE_PID = $process.Id
           try {
             $idle = $process.WaitForInputIdle(30000)
             Write-Host "Terminal input idle: $idle"
@@ -71,22 +71,7 @@ jobs:
             Write-Host 'Terminal input readiness unavailable.'
           }
           if ($process.HasExited) { throw "Terminal exited before IPC ($($process.ExitCode))." }
-          @'
-          import os
-          import sys
-          import MetaTrader5 as mt5
-          path = os.environ["CF_SMOKE_TERMINAL"]
-          try:
-              if not mt5.initialize(path, timeout=120000, portable=True):
-                  print("Native IPC unavailable, error code:", mt5.last_error()[0])
-                  sys.exit(1)
-              print("Native MT5 IPC version:", mt5.version())
-              if mt5.version() is None:
-                  sys.exit(1)
-              print("IPC smoke passed without submitting credentials or orders.")
-          finally:
-              mt5.shutdown()
-          '@ | python -
+          python -u mt5-collector/tests/native_ipc_smoke.py
           if ($LASTEXITCODE -ne 0) {
             $process.Refresh()
             Write-Host "Terminal exited: $($process.HasExited)"

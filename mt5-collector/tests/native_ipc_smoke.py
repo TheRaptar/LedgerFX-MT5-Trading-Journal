@@ -1,0 +1,83 @@
+"""Disposable Windows runner only. No login, trading calls, or raw journal output."""
+import ctypes
+import os
+import sys
+import time
+from ctypes import wintypes
+from pathlib import Path
+
+import MetaTrader5 as mt5
+
+
+def inspect_windows(pid):
+    user = ctypes.WinDLL("user32")
+    callback = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    counts = dict(visible=0, dialogs=0, account_wizard=0)
+    user.GetWindowThreadProcessId.argtypes = (wintypes.HWND, ctypes.POINTER(wintypes.DWORD))
+    user.IsWindowVisible.argtypes = (wintypes.HWND,)
+    user.GetWindowTextW.argtypes = user.GetClassNameW.argtypes = (wintypes.HWND, wintypes.LPWSTR, ctypes.c_int)
+    user.PostMessageW.argtypes = (wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+    @callback
+    def inspect(hwnd, _):
+        owner = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value != pid or not user.IsWindowVisible(hwnd):
+            return True
+        counts["visible"] += 1
+        title = ctypes.create_unicode_buffer(512)
+        kind = ctypes.create_unicode_buffer(128)
+        user.GetWindowTextW(hwnd, title, len(title))
+        user.GetClassNameW(hwnd, kind, len(kind))
+        if kind.value == "#32770":
+            counts["dialogs"] += 1
+            if title.value.casefold() == "open an account":
+                counts["account_wizard"] += 1
+                # Cancel only this exact first-run wizard in our disposable process.
+                user.PostMessageW(hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        return True
+
+    user.EnumWindows(inspect, 0)
+    print("Terminal windows:", counts, flush=True)
+
+
+def journal_status(root):
+    logs = sorted((root / "logs").glob("*.log"))
+    print("Portable terminal journals:", len(logs))
+    if logs:
+        body = logs[-1].read_bytes()[-65536:].decode("utf-16-le", errors="ignore").lower()
+        print("Terminal journal flags:", {word: word in body for word in (
+            "started", "python", "ipc", "authorization", "failed", "debugger", "update", "shutdown"
+        )})
+
+
+def main():
+    if os.environ.get("GITHUB_ACTIONS") != "true":
+        raise SystemExit("Only run on the disposable validation runner.")
+    terminal = Path(os.environ["RUNNER_TEMP"]) / "CFPortable" / "terminal64.exe"
+    pid = int(os.environ["CF_SMOKE_PID"])
+    time.sleep(8)
+    inspect_windows(pid)
+    time.sleep(2)
+    journal_status(terminal.parent)
+    started = time.monotonic()
+    try:
+        if not mt5.initialize(str(terminal), timeout=45000, portable=True):
+            error = mt5.last_error()
+            print("IPC initialize failed:", error[0], "elapsed seconds:", round(time.monotonic() - started))
+            inspect_windows(pid)
+            journal_status(terminal.parent)
+            return 1
+        version = mt5.version()
+        info = mt5.terminal_info()
+        if not version or not info or Path(info.data_path).resolve() != terminal.parent.resolve():
+            print("IPC version or portable data directory validation failed.")
+            return 1
+        print("Native MT5 IPC version:", version, "portable directory verified.")
+        return 0
+    finally:
+        mt5.shutdown()
+
+
+if __name__ == "__main__":
+    sys.exit(main())
