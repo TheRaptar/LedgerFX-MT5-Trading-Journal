@@ -35,7 +35,12 @@ marker, then starts a writable portable terminal before attaching Python.
 timed out even with a 120-second timeout and a responsive portable terminal.
 [Run 50660057476](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50660057476)
 passed the two-directory native marker isolation test. Closing the first-run
-account wizard did not resolve -10005. With no previous account on these
+account wizard did not resolve -10005.
+[Run 50660396256](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50660396256)
+timed out in both default and portable modes, but Python returned a version
+response after portable initialization failed. This is diagnostic only.
+The host still requires successful initialization, the assigned investor
+identity, an active connection and an EA marker. With no previous account on these
 runners, these results cannot establish whether an assigned investor login
 would work. Keep scheduled sync and backups active. Never use production
 credentials in this diagnostic.

@@ -52,6 +52,22 @@ def journal_status(root):
         )})
 
 
+def describe_terminal(terminal):
+    """Check transport separately from account readiness. Never print user paths."""
+    version = mt5.version()
+    info = mt5.terminal_info()
+    valid_version = (isinstance(version, tuple) and len(version) >= 2
+                     and version[0] == 500 and isinstance(version[1], int) and version[1] > 0)
+    print("MT5 version response valid:", valid_version)
+    if info is None:
+        print("Terminal metadata unavailable.")
+        return False
+    directory = terminal.parent.resolve()
+    matches = (Path(info.path).resolve() == directory and Path(info.data_path).resolve() == directory)
+    print("Terminal build:", info.build, "portable paths match:", matches, "broker connected:", info.connected)
+    return valid_version and info.build == version[1] and matches
+
+
 def default_probe():
     # Control for portable-mode failure. Use the untouched installer directory.
     terminal = Path(os.environ["ProgramFiles"]) / "MetaTrader 5" / "terminal64.exe"
@@ -84,15 +100,9 @@ def main():
             inspect_windows(pid)
             journal_status(terminal.parent)
             # A version response alone never authorizes collection.
-            print("Terminal version available after failed initialize:", bool(mt5.version()))
+            print("Portable transport verified after initialization failure:", describe_terminal(terminal))
             return 1
-        version = mt5.version()
-        info = mt5.terminal_info()
-        if not version or not info or Path(info.data_path).resolve() != terminal.parent.resolve():
-            print("IPC version or portable data directory validation failed.")
-            return 1
-        print("Native MT5 IPC version:", version, "portable directory verified.")
-        return 0
+        return 0 if describe_terminal(terminal) else 1
     finally:
         mt5.shutdown()
 
