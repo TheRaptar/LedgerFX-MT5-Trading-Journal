@@ -1,0 +1,75 @@
+# Isolated, credential-free native Windows validation. Not a sync service or deployment.
+name: MT5 native event integration smoke
+on:
+  push:
+    branches: [codex/mt5-native-validation]
+permissions:
+  contents: read
+jobs:
+  native-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install official MT5 terminal and MetaEditor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'mt5setup.exe'
+          Invoke-WebRequest -Uri 'https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe' -OutFile $setup
+          Start-Process -FilePath $setup -ArgumentList '/auto' -Wait
+          $root = 'C:\Program Files\MetaTrader 5'
+          if (!(Test-Path "$root\terminal64.exe") -or !(Test-Path "$root\metaeditor64.exe")) {
+            throw 'The official installer did not produce the terminal and editor.'
+          }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host 'Native MT5 terminal and MetaEditor installed.'
+      - name: Compile the existing read-only OnTradeTransaction EA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'CFValidation'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $src = Join-Path $dir 'CurrencyFiedTradeEvents.mq5'
+          Copy-Item 'mt5-collector/mql5/CurrencyFiedTradeEvents.mq5' $src
+          $editor = 'C:\Program Files\MetaTrader 5\metaeditor64.exe'
+          $compileArg = '/compile:"' + $src + '"'
+          Start-Process -FilePath $editor -ArgumentList @($compileArg, '/log') -Wait
+          $log = [IO.Path]::ChangeExtension($src, '.log')
+          if (Test-Path $log) { Get-Content $log }
+          if (!(Test-Path ([IO.Path]::ChangeExtension($src, '.ex5')))) {
+            throw 'MetaEditor did not produce the compiled EA.'
+          }
+          Write-Host 'Existing CurrencyFied event EA compiled on native Windows.'
+      - name: Verify terminal Python IPC without broker login
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --disable-pip-version-check -r mt5-collector/requirements-events.txt
+          if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+          @'
+          import sys
+          import MetaTrader5 as mt5
+          path = r"C:\Program Files\MetaTrader 5\terminal64.exe"
+          try:
+              if not mt5.initialize(path, timeout=30000, portable=True):
+                  print("Native IPC unavailable, error code:", mt5.last_error()[0])
+                  sys.exit(1)
+              print("Native MT5 IPC version:", mt5.version())
+              if mt5.version() is None:
+                  sys.exit(1)
+              print("IPC smoke passed without submitting credentials or orders.")
+          finally:
+              mt5.shutdown()
+          '@ | python -
+          if ($LASTEXITCODE -ne 0) { throw 'Native terminal IPC smoke failed.' }
+      - name: Clean up the disposable native terminal
+        if: always()
+        shell: pwsh
+        run: |
+          Get-Process terminal64,metaeditor64 -ErrorAction SilentlyContinue | Stop-Process -Force
