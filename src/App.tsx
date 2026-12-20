@@ -44,7 +44,7 @@ import {
 } from './lib/api.ts';
 import { AuthGate } from './components/AuthGate.tsx';
 import { forgetInitialEmailAuthLink, initialEmailAuthLink, PasswordRecoveryFlow, readEmailAuthLink } from './components/PasswordRecoveryFlow.tsx';
-import { VerifyEmailFlow } from './components/VerifyEmailFlow.tsx';
+import { VerifyEmailFlow, VerifyEmailPrompt } from './components/VerifyEmailFlow.tsx';
 import { EMPTY_FILTERS } from './components/FilterBar.tsx';
 import { TradeDetailDrawer } from './components/TradeDetailDrawer.tsx';
 import { ReflectionPrompt } from './components/ReflectionPrompt.tsx';
@@ -231,10 +231,10 @@ export default function App() {
   }, [checkAuth]);
 
   useEffect(() => {
-    if (isUnlocked && !data && (!emailAuthLink || !authStatus?.multiUser)) {
+    if (isUnlocked && !authStatus?.user?.emailVerificationRequired && !data && (!emailAuthLink || !authStatus?.multiUser)) {
       loadBootstrap();
     }
-  }, [isUnlocked, data, emailAuthLink, authStatus?.multiUser, loadBootstrap]);
+  }, [isUnlocked, data, emailAuthLink, authStatus?.multiUser, authStatus?.user?.emailVerificationRequired, loadBootstrap]);
 
   // While a managed account is being verified or synced, check every 15 seconds so the status updates itself.
   const hasPendingManagedSync = Boolean(
@@ -245,7 +245,7 @@ export default function App() {
   // 15s tells us whether anything changed, and only then is the journal reloaded. Pending cloud syncs reload every 5s.
   const pulseRef = useRef<string | null>(null);
   useEffect(() => {
-    if (!isUnlocked) return;
+    if (!isUnlocked || authStatus?.user?.emailVerificationRequired) return;
     let stopped = false;
     const tick = async () => {
       if (stopped || document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
@@ -266,7 +266,7 @@ export default function App() {
     const onVisible = () => { if (document.visibilityState === 'visible') void tick(); };
     document.addEventListener('visibilitychange', onVisible);
     return () => { stopped = true; window.clearInterval(id); document.removeEventListener('visibilitychange', onVisible); };
-  }, [isUnlocked, syncingAll, syncingAccountId, hasPendingManagedSync]);
+  }, [isUnlocked, authStatus?.user?.emailVerificationRequired, syncingAll, syncingAccountId, hasPendingManagedSync]);
 
   // Reconstruct all closed trades from raw MT5 deals grouped by Position ID
   const { closedTrades: allClosedTrades } = useMemo(() => {
@@ -606,7 +606,7 @@ export default function App() {
           setData(null);
           void checkAuth();
         }}
-        onUseRecoveryCode={() => {
+        onUseRecoveryCode={authStatus.auth?.emailOnlyRecovery ? undefined : () => {
           setPreferRecoveryCode(true);
           setEmailAuthLink(null);
           if (isUnlocked) void handleLockSession();
@@ -632,11 +632,16 @@ export default function App() {
         verificationPending={emailAuthLink?.kind === 'verify'}
         onAuthenticated={() => {
           setPreferRecoveryCode(false);
-          setIsUnlocked(true);
-          void api.getAuthStatus().then(setAuthStatus).catch(() => undefined);
+          void checkAuth();
         }}
       />
     );
+  }
+
+  if (authStatus.multiUser && authStatus.user?.emailVerificationRequired) {
+    return <VerifyEmailPrompt email={authStatus.user.email}
+      emailEnabled={Boolean(authStatus.auth?.emailRecovery)}
+      onSignOut={() => { void handleLockSession(); }} onRefresh={() => { void checkAuth(); }} />;
   }
 
   const paletteItems: PaletteItem[] = [
@@ -1118,3 +1123,4 @@ export default function App() {
     </div>
   );
 }
+

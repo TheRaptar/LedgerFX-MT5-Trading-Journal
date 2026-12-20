@@ -270,10 +270,10 @@ function AuthDivider() {
 }
 
 function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificationPending }: AuthGateProps) {
-  const { termsUrl, privacyUrl, providers, emailRecovery = false } = status.auth ?? {};
+  const { termsUrl, privacyUrl, providers, emailRecovery = false, emailOnlyRecovery = false } = status.auth ?? {};
   const canRegister = status.registrationOpen === true && Boolean(termsUrl && privacyUrl);
   const availableProviders = (['google', 'apple'] as const).filter((provider) => providers?.[provider]);
-  const [mode, setMode] = useState<Mode>(preferRecoveryCode ? 'recover' : 'signin');
+  const [mode, setMode] = useState<Mode>(preferRecoveryCode && !emailOnlyRecovery ? 'recover' : 'signin');
   const [oauthPending, setOAuthPending] = useState(oauthReturn.pending && !preferRecoveryCode && !verificationPending);
   const [termsAccepted, setTermsAccepted] = useState(false);
   const [privacyAccepted, setPrivacyAccepted] = useState(false);
@@ -286,7 +286,6 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
   const [confirmPassword, setConfirmPassword] = useState('');
   const [displayName, setDisplayName] = useState('');
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
-  const [legacyPassword, setLegacyPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
   const [error, setError] = useState<string | null>(oauthReturn.error);
@@ -303,13 +302,12 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
   }
 
   function switchMode(m: Mode) {
-    setMode(m);
+    setMode(m === 'recover' && emailOnlyRecovery ? 'signin' : m);
     setError(null);
     setNotice(null);
     setPassword('');
     setConfirmPassword('');
     setRecoveryCodeInput('');
-    setLegacyPassword('');
     setTermsAccepted(false);
     setPrivacyAccepted(false);
     refreshChallenge();
@@ -331,7 +329,7 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
       } else if (mode === 'create') {
         const r = await api.register({
           email, displayName, password, policyAccepted: true, termsUrl: termsUrl!, privacyUrl: privacyUrl!,
-          vaultPassword: legacyPassword || undefined, turnstileToken: turnstileToken ?? undefined,
+          turnstileToken: turnstileToken ?? undefined,
         });
         setRegistrationEmailVerification(emailRecovery);
         if (r.recoveryCode) setNewCode(r.recoveryCode); else onAuthenticated();
@@ -342,8 +340,7 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
       }
       setPassword('');
       setConfirmPassword('');
-      setLegacyPassword('');
-      setRecoveryCodeInput('');
+        setRecoveryCodeInput('');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Something went wrong. Try again.');
     } finally {
@@ -400,7 +397,7 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
       <PasswordRecoveryFlow
         emailEnabled={emailRecovery}
         onBackToSignIn={() => { setShowPasswordRecovery(false); switchMode('signin'); }}
-        onUseRecoveryCode={() => { setShowPasswordRecovery(false); switchMode('recover'); }}
+        onUseRecoveryCode={emailOnlyRecovery ? undefined : () => { setShowPasswordRecovery(false); switchMode('recover'); }}
       />
     );
   }
@@ -409,7 +406,7 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
     return (
       <AuthShell immersive ariaLabel="Finish creating an account" footerInArt>
         <h1 className="font-display text-2xl font-semibold text-slate-50">Finish creating your account</h1>
-        <p className="mb-5 mt-1.5 text-sm text-slate-300">Your sign-in provider is confirmed. Finish creating your CurrencyFied journal to get your recovery code.</p>
+        <p className="mb-5 mt-1.5 text-sm text-slate-300">Your sign-in provider is confirmed. Finish creating your CurrencyFied account.</p>
         {error && <p role="alert" className="mb-4 rounded-lg bg-red-950/40 p-3 text-sm text-red-200">{error}</p>}
         <button type="button" disabled={busy} onClick={completeOAuthSignup} className="w-full rounded-xl bg-slate-900 px-4 py-3 text-sm font-semibold text-white disabled:opacity-60">
           {busy ? 'Working…' : 'Finish creating account'}
@@ -535,11 +532,6 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
                   </div>
                 </div>
               )}
-              {mode === 'create' && status.legacyJournalAvailable && (
-                <Field id="lfx-legacy" label="Original journal password (optional)" type="password" value={legacyPassword}
-                  onChange={(e) => setLegacyPassword(e.target.value)} autoComplete="off"
-                  hint="Enter this only if you’re moving an existing single-owner journal to your new account." />
-              )}
               {error && error !== 'Passwords do not match.' && (
                 <div role="alert" className="text-xs text-red-700 dark:text-red-400 bg-red-50 dark:bg-red-950/40 border border-red-200 dark:border-red-900 rounded-lg px-3.5 py-2.5">{error}</div>
               )}
@@ -596,3 +588,4 @@ function MultiUserGate({ status, onAuthenticated, preferRecoveryCode, verificati
 export function AuthGate(props: AuthGateProps) {
   return props.status.multiUser ? <MultiUserGate {...props} /> : <LegacyVaultGate {...props} />;
 }
+
