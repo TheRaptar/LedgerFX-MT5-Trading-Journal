@@ -71,7 +71,11 @@ class LiveFleetTests(unittest.TestCase):
             first_job, second_job = job(), job("77777", "u_second")
             second_job["sessionToken"] = "B"*43
             with patch.object(host.subprocess,"Popen",side_effect=FakeProcess), patch.dict(os.environ,{"CF_LIVE_HOST_TOKEN_FILE":"/private/token","WORKER_TOKEN":"global-secret"}):
-                first = host.launch(fake_api,state,template,":97",first_job,time.monotonic())
+                ready = host.prepare_prefix(state, template)
+                with patch.object(host.shutil, "copytree", side_effect=AssertionError("late copy")):
+                    first = host.launch(fake_api, state, template, ":97", first_job,
+                                        time.monotonic(), prepared=ready)
+                self.assertEqual(first.path, ready)
                 second = host.launch(fake_api,state,template,":97",second_job,time.monotonic())
             self.assertNotEqual(first.path,second.path)
             for s, login, token in [(first,"12345","S"*43),(second,"77777","B"*43)]:

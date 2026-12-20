@@ -127,11 +127,10 @@ class Session:
         shutil.rmtree(self.path)
 
 
-def launch(api, root, template, display, job, claim_started):
-    validate_job(job)
+def prepare_prefix(root, template):
+    """Create a fresh, credential-free copy before requesting a short lease."""
     # Random directory name, never include user ID or login in a filesystem path.
     path = Path(os.path.join(root, "lease-" + os.urandom(16).hex()))
-    process = None
     try:
         shutil.copytree(template, path, symlinks=True)
         path.chmod(0o700)
@@ -149,8 +148,20 @@ def launch(api, root, template, display, job, claim_started):
         shutil.copytree(CODE / "collector", runner / "collector",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(Path(__file__).with_name("live_session.py"), runner / "live_session.py")
+        return path
+    except Exception:
+        if path.exists():
+            shutil.rmtree(path)
+        raise
+
+
+def launch(api, root, template, display, job, claim_started, *, prepared=None):
+    validate_job(job)
+    process = None
+    path = prepared if prepared is not None else prepare_prefix(root, template)
+    try:
         if time.monotonic() - claim_started > 90:
-            raise RuntimeError("Template copy exceeded safe lease startup interval")
+            raise RuntimeError("Exceeded safe lease startup interval")
         payload = dict(job, pushUrl=api.origin + f'/api/worker/live/ingest/{job["storeName"]}/{job["accountId"]}')
         process = subprocess.Popen(["wine", r"C:\CurrencyFied\Python\python.exe",
                                     r"C:\CurrencyFied\runner\live_session.py"],
@@ -207,6 +218,7 @@ def main():
             stop_prefix(stale, args.display)
             shutil.rmtree(stale)
     sessions = []
+    prepared = None
     next_claim = 0.0
     try:
         while not STOP:
@@ -241,6 +253,11 @@ def main():
             if (now >= next_claim and len(sessions) < args.capacity
                     and memory_available_mb() >= max(300, args.min_available_mb)
                     and shutil.disk_usage(root).free >= 6 * 1024**3):
+                # On a single-slot Micro, cold copies can exceed the lease budget.
+                # Keep one unused copy across empty claims. Never recycle a used one.
+                if args.capacity == 1 and prepared is None:
+                    prepared = prepare_prefix(root, template)
+                    continue  # recheck STOP and resources after the slow copy
                 next_claim = now + 60
                 try:
                     started = time.monotonic()
@@ -249,9 +266,12 @@ def main():
                     job = None
                 if job:
                     # On unexpected setup failure stop this supervisor rather than risk reusing a dirty prefix.
-                    sessions.append(launch(api, root, template, args.display, job, started))
+                    ready, prepared = prepared, None
+                    sessions.append(launch(api, root, template, args.display, job, started, prepared=ready))
             time.sleep(2)
     finally:
+        if prepared is not None:
+            shutil.rmtree(prepared)
         for session in sessions:
             session.dispose()
             try:
