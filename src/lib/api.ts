@@ -80,7 +80,7 @@ export interface AuthStatusResponse {
   sessionTimeoutMinutes: number;
   /** Present when the server runs in multi-user mode (email + password accounts, cookie sessions). */
   multiUser?: boolean;
-  user?: { email: string; displayName: string; emailVerified?: boolean } | null;
+  user?: { email: string; displayName: string; emailVerified?: boolean; emailVerificationRequired?: boolean } | null;
   registrationOpen?: boolean;
   turnstile?: boolean;
   turnstileSiteKey?: string;
@@ -89,6 +89,7 @@ export interface AuthStatusResponse {
     privacyUrl?: string;
     providers: Partial<Record<OAuthProvider, true>>;
     emailRecovery: boolean;
+    emailOnlyRecovery?: boolean;
   };
   legacyJournalAvailable?: boolean;
   masterConsent?: { version: string; text: string };
@@ -143,7 +144,7 @@ export const api = {
   logout: () => apiRequest<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
 
   // ---- multi-user accounts ----
-  register: (body: { email: string; password: string; displayName: string; vaultPassword?: string; turnstileToken?: string; policyAccepted: true; termsUrl: string; privacyUrl: string }) =>
+  register: (body: { email: string; password: string; displayName: string; turnstileToken?: string; policyAccepted: true; termsUrl: string; privacyUrl: string }) =>
     apiRequest<{ user: { email: string; displayName: string }; recoveryCode?: string; claimedExistingJournal: boolean }>(
       '/api/auth/register',
       { method: 'POST', body: JSON.stringify(body) },
@@ -166,7 +167,7 @@ export const api = {
   forgotPassword: (email: string) =>
     apiRequest<{ ok: boolean }>('/api/auth/forgot-password', { method: 'POST', body: JSON.stringify({ email }) }),
   resetPassword: (token: string, newPassword: string) =>
-    apiRequest<{ recoveryCode: string }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) }),
+    apiRequest<{ ok: true }>('/api/auth/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) }),
   changePassword: (currentPassword: string, newPassword: string) =>
     apiRequest<{ ok: boolean }>('/api/auth/change-password', {
       method: 'POST',
@@ -350,4 +351,5 @@ export const api = {
       method: 'DELETE',
     }),
 };
+
 

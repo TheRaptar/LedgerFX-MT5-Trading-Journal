@@ -52,7 +52,7 @@ import {
   type IngestAccountRow,
 } from './ingest.ts';
 import { MT5_EET_US_DST_ZONE } from '../src/shared/timeUtils.ts';
-import { MASTER_CONSENT_TEXT, notifyQueue, userOps } from './userStore.ts';
+import { MASTER_CONSENT_TEXT, notifyQueue, userOps, emailVerificationRequired } from './userStore.ts';
 import { detectServer } from '../src/shared/mt5Servers.ts';
 import { wakeWorker } from './wake.ts';
 
@@ -138,6 +138,10 @@ function requireAuth(req: Request, res: Response, next: NextLike): void {
   const token = extractBearerToken(req);
   if (!isTokenValid(token)) {
     res.status(401).json({ error: 'Authentication required. Please unlock your trading journal.' });
+    return;
+  }
+  if (emailVerificationRequired(getDb())) {
+    res.status(403).json({ error: 'Verify your email before accessing your trading journal.' });
     return;
   }
   next();
@@ -1389,4 +1393,5 @@ export function registerRoutes(app: AppLike): void {
     res.json(loadBootstrapPayload(db));
   });
 }
+
 

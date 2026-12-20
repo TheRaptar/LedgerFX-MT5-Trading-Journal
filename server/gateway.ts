@@ -50,6 +50,7 @@ export interface GatewayConfig {
   publicAppOrigin?: string;
   oauth?: Partial<Record<OAuthProvider, OAuthClient>>;
   resetEmail?: ResetEmailConfig;
+  emailOnlyRecovery?: boolean;
   /** Sign-ups allowed per network address per hour (default 5). */
   registerLimitPerHour?: number;
   fetchImpl?: typeof fetch;
@@ -82,6 +83,7 @@ export function authConfigFromEnv(env: Record<string, unknown>) {
     turnstileSiteKey: str('TURNSTILE_SITE_KEY'),
     oauth,
     resetEmail: resetEmailFromEnv(env),
+    emailOnlyRecovery: env.EMAIL_ONLY_RECOVERY_ENABLED === '1',
   };
 }
 
@@ -137,11 +139,15 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   const privacyUrl = httpsUrl(cfg.privacyUrl);
   const policy = termsUrl && privacyUrl && termsUrl !== privacyUrl ? { termsUrl, privacyUrl } : undefined;
   const registrationOpen = cfg.registrationOpen === true && Boolean(policy) &&
-    Boolean(cfg.turnstileSecret) === Boolean(cfg.turnstileSiteKey);
+    Boolean(cfg.turnstileSecret) === Boolean(cfg.turnstileSiteKey) &&
+    (!cfg.emailOnlyRecovery || Boolean(httpsUrl(cfg.publicAppOrigin, true) && cfg.resetEmail));
   const policyId = policy ? digest(JSON.stringify(policy)) : '';
   const appOrigin = httpsUrl(cfg.publicAppOrigin, true);
   const providers = appOrigin ? cfg.oauth ?? {} : {};
   const emailConfig = appOrigin ? cfg.resetEmail : undefined;
+  // Enable only after real sender delivery and a legacy-account readiness audit.
+  // Losing mail credentials closes new signups rather than silently restoring codes.
+  const emailOnlyRecovery = cfg.emailOnlyRecovery === true;
   const rate = (kind: string, value: string, max: number, ms = HOUR): Promise<boolean> =>
     host.registry('authQuota', kind + ':' + digest(value), max, ms);
   const validPassword = (pw: unknown): pw is string => typeof pw === 'string' && pw.length >= 10 && pw.length <= 128;
@@ -257,6 +263,8 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     if (!await rate('register', req.ip ?? 'unknown', cfg.registerLimitPerHour ?? 5)) return json(429, { error: 'Too many sign-ups from this network. Try again later.' });
 
     const claimLegacy = typeof b.vaultPassword === 'string' && b.vaultPassword.length > 0;
+    if (emailOnlyRecovery && claimLegacy) return json(400,{error:'Original journal migration is an operator-only process.'});
+    if (emailOnlyRecovery && !req.secure) return json(403,{error:'Use the secure HTTPS signup page.'});
     if (claimLegacy && !(host.legacyStoreName && (await host.legacyAdoptable()))) {
       return json(400, { error: 'There is no earlier journal waiting to be claimed.' });
     }
@@ -265,14 +273,14 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     if (!(await host.registry('reserveEmail', email, userId, storeName))) {
       return json(409, { error: 'An account with this email already exists. Sign in instead.' });
     }
-    let recoveryCode: string;
+    let recoveryCode: string | undefined;
     try {
       if (claimLegacy) {
         const r = await host.user(storeName, 'adoptLegacy', { userId, email, displayName, password, policy }, b.vaultPassword);
         if (!r) throw Object.assign(new Error('That is not the original journal password.'), { http: 401 });
         recoveryCode = r.recoveryCode;
       } else {
-        recoveryCode = (await host.user(storeName, 'initUser', { userId, email, displayName, password, policy })).recoveryCode;
+        recoveryCode = (await host.user(storeName, 'initUser', { userId, email, displayName, password, policy, emailOnlyRecovery })).recoveryCode;
       }
     } catch (err) {
       await host.registry('releaseEmail', email);
@@ -355,10 +363,10 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     const store = `u_${userId.replace(/-/g, '')}`;
     if (!await host.registry('reserveOAuth', email, userId, store, identity)) return json(409, { error: 'That account already exists. Sign in instead.' });
     const displayName = email.split('@')[0].slice(0, 60);
-    let recoveryCode: string;
+    let recoveryCode: string | undefined;
     try {
       ({ recoveryCode } = await host.user(store, 'initUser', {
-        userId, email, displayName, password: randomSecret(), policy, oauthIdentity: identity, emailVerified,
+        userId, email, displayName, password: randomSecret(), policy, oauthIdentity: identity, emailVerified, emailOnlyRecovery,
       }));
     } catch (err) {
       await host.registry('removeUser', store);
@@ -521,6 +529,25 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     // ---- operator backup / restore (used by the scheduled backup job; the dump contains encrypted credentials) ----
     if (segs[2] === 'backup') {
       if (req.method === 'GET' && segs[3] === 'users' && segs.length === 4) return json(200, { users: await host.registry('listUsers') });
+      if (req.method === 'GET' && segs[3] === 'email-recovery-readiness' && segs.length === 4) {
+        const offset = Number(req.query?.get('offset') ?? '0');
+        if (!Number.isSafeInteger(offset) || offset < 0) return json(400,{error:'Invalid offset.'});
+        const users: Array<{ storeName: string }> = await host.registry('listUsers');
+        const page = users.slice(offset,offset+20);
+        let unverifiedLegacy = 0, awaitingVerification = 0, unreadable = 0, verifiedWithCodes = 0;
+        for (const entry of page) {
+          try {
+            const p = await host.user(entry.storeName,'profileInfo');
+            if (!p) unreadable++;
+            else if (!p.emailVerified && p.hasRecoveryCode) unverifiedLegacy++;
+            else if (!p.emailVerified) awaitingVerification++;
+            else if (p.hasRecoveryCode) verifiedWithCodes++;
+          } catch { unreadable++; }
+        }
+        const nextOffset = offset+page.length < users.length ? offset+page.length : null;
+        return json(200,{total:users.length,checked:page.length,unverifiedLegacy,awaitingVerification,verifiedWithCodes,unreadable,nextOffset});
+      }
+
       if (req.method === 'GET' && segs[3] === 'export' && segs.length === 5 && STORE_RE.test(segs[4])) {
         return json(200, await host.user(segs[4], 'exportAll'));
       }
@@ -593,19 +620,20 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           let user: unknown = null;
           if (cookie) {
             const p = await host.user(cookie.storeName, 'verifySession', cookie.token);
-            if (p) user = { email: p.email, displayName: p.displayName, emailVerified: emailConfig && req.secure ? p.emailVerified : undefined };
+            if (p && emailOnlyRecovery && p.emailVerified && p.hasRecoveryCode) await host.user(cookie.storeName, 'retireRecoveryCode');
+            if (p) user = { email: p.email, displayName: p.displayName, emailVerified: emailConfig && req.secure ? p.emailVerified : undefined, emailVerificationRequired: p.emailVerificationRequired === true };
           }
           return json(200, {
             multiUser: true, initialized: true, authenticated: Boolean(user), user,
             registrationOpen, turnstile: Boolean(cfg.turnstileSecret), turnstileSiteKey: cfg.turnstileSiteKey,
             auth: {
-              termsUrl, privacyUrl, emailRecovery: Boolean(emailConfig && req.secure),
+              termsUrl, privacyUrl, emailRecovery: Boolean(emailConfig && req.secure), emailOnlyRecovery,
               providers: {
                 google: providers.google && req.secure ? true : undefined,
                 apple: providers.apple && req.secure ? true : undefined,
               },
             },
-            legacyJournalAvailable: await host.legacyAdoptable(),
+            legacyJournalAvailable: false,
             masterConsent: { version: MASTER_CONSENT_VERSION, text: MASTER_CONSENT_TEXT },
           });
         }
@@ -615,7 +643,9 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
         }
         if (segs.length !== 3) return json(404, { error: 'Not found.' });
         if (req.method === 'POST' && action === 'forgot-password') {
-          if (!emailConfig || !req.secure) return json(503, { error: 'Email recovery is not configured. Use your recovery code.' });
+          if (!emailConfig || !req.secure) return json(503, { error: emailOnlyRecovery
+            ? 'Email recovery is temporarily unavailable. Contact CurrencyFied support.'
+            : 'Email recovery is not configured. Existing accounts can use a saved recovery code.' });
           const email = normaliseEmail(req.body?.email);
           if (!email) return json(400, { error: 'Enter a valid email address.' });
           const work = (async () => {
@@ -627,13 +657,15 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           return json(200, { ok: true });
         }
         if (req.method === 'POST' && action === 'reset-password') {
-          if (!emailConfig || !req.secure) return json(503, { error: 'Email recovery is not configured. Use your recovery code.' });
+          if (!emailConfig || !req.secure) return json(503, { error: emailOnlyRecovery
+            ? 'Email recovery is temporarily unavailable. Contact CurrencyFied support.'
+            : 'Email recovery is not configured. Existing accounts can use a saved recovery code.' });
           const next = req.body?.newPassword;
           if (!validPassword(next)) return json(400, { error: 'Use a password of 10 to 128 characters.' });
           const t = verifiedEmailToken('reset', req.body?.token);
           const reset = t && await host.registry('lookupStore', t.store) && await host.user(t.store, 'resetWithEmail', t.hash, next);
           if (!reset) return json(400, { error: 'This reset link is invalid or has expired. Request a new one.' });
-          return json(200, { recoveryCode: reset.recoveryCode },
+          return json(200, { ok: true },
             cookie?.storeName === t?.store ? { 'Set-Cookie': clearCookie(req.secure) } : undefined);
         }
         if (req.method === 'POST' && action === 'request-email-verification') {
@@ -650,7 +682,7 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           if (!cookie || t.store !== cookie.storeName || !await host.user(cookie.storeName, 'verifySession', cookie.token)) {
             return json(401, { error: 'Sign in to the account that requested this link, then try again.' });
           }
-          if (!await host.user(t.store, 'verifyEmail', t.hash, cookie.token)) return json(400, { error: 'This verification link is invalid or has expired.' });
+          if (!await host.user(t.store, 'verifyEmail', t.hash, cookie.token, emailOnlyRecovery)) return json(400, { error: 'This verification link is invalid or has expired.' });
           return json(200, { ok: true });
         }
         if (req.method === 'POST' && action === 'register') return handleRegister(req);
@@ -660,6 +692,7 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           return json(200, { ok: true }, { 'Set-Cookie': clearCookie(req.secure) });
         }
         if (req.method === 'POST' && action === 'recover') {
+          if (emailOnlyRecovery) return json(410,{error:'Recovery codes have been retired. Request an email reset link.'});
           const email = normaliseEmail(req.body?.email);
           const key = `recover:${req.ip ?? 'unknown'}`;
           if (recoverLimiter.blocked(key)) return json(429, { error: 'Too many attempts. Try again later.' });
@@ -718,4 +751,5 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     },
   };
 }
+
 

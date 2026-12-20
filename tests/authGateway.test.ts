@@ -7,6 +7,8 @@ import type { AddressInfo } from 'node:net';
 import express from 'express';
 import { createGateway, type GatewayConfig } from '../server/gateway.ts';
 import { createNodeHost, expressMultiUser } from '../server/hostNode.ts';
+import { registerRoutes } from '../server/routes.ts';
+import type { AppLike } from '../server/web.ts';
 
 const origin = 'https://app.example.test';
 const sessionSecret = 'fixture-session-abcdefghijklmnopqrstuvwxyz0123456789';
@@ -63,6 +65,7 @@ async function main() {
   const app = express();
   app.use(express.json());
   app.use('/api', expressMultiUser(node.host, cfg, node.openStore));
+  registerRoutes(app as unknown as AppLike);
   const server = app.listen(0);
   const base = 'http://127.0.0.1:' + (server.address() as AddressInfo).port;
 
@@ -128,7 +131,8 @@ async function main() {
     const newPassword = 'updated fixture password';
     const reset = await call('reset-password', { token: resetToken, newPassword });
     assert.equal(reset.res.status, 200);
-    assert.notEqual(reset.json.recoveryCode, registered.json.recoveryCode);
+    assert.deepEqual(reset.json, { ok: true });
+    assert.equal((await call('recover', { email, recoveryCode: registered.json.recoveryCode, newPassword: password })).res.status, 401);
     assert.equal((await call('reset-password', { token: resetToken, newPassword })).res.status, 400);
     assert.equal((await call('status', undefined, current)).json.authenticated, false);
     assert.equal((await call('login', { email, password })).res.status, 401);
@@ -154,6 +158,67 @@ async function main() {
       assert.equal((await call('status', undefined, signedIn.cookie)).json.user.email, address);
     }
     assert.equal(sendLog.length, 2);
+    // Separate config switching off recovery codes only after a verified sender is available.
+    const emailOnly = createGateway(node.host, { ...cfg, emailOnlyRecovery: true });
+    const work: Promise<unknown>[] = [];
+    const direct = async (path: string, body?: unknown, cookie?: string) => {
+      const r = await emailOnly.handle({ method: body === undefined ? 'GET' : 'POST', path: '/api/auth/' + path,
+        headers: { 'x-ledgerfx-csrf': '1', cookie }, body, secure: true, defer: (p) => work.push(p), ip: 'email-only-fixture' });
+      await Promise.all(work.splice(0));
+      return { status: r?.status, json: r?.body as any, cookie: r?.headers?.['Set-Cookie']?.split(';')[0] };
+    };
+    const pendingEmail = 'email-only@example.test';
+    const pending = await direct('register', { ...form, ...policy, email: pendingEmail });
+    assert.equal(pending.status, 201);
+    assert.equal(pending.json.recoveryCode, undefined);
+    assert.equal((await direct('status', undefined, pending.cookie)).json.auth.emailOnlyRecovery, true);
+    assert.equal((await direct('status', undefined, pending.cookie)).json.user.emailVerificationRequired, true);
+    // Even on an app gateway with flag OFF (rollback), an unverified email-only
+    // profile cannot read or create journal data.
+    const pendingData = await fetch(base + '/api/bootstrap',{headers:{cookie:pending.cookie!}});
+    assert.equal(pendingData.status,403);
+    assert.equal((await direct('recover',{email:pendingEmail,recoveryCode:'AAAA-AAAA-AAAA-AAAA',newPassword})).status,410);
+    const pendingVerifyToken = tokenFromMail('Verify your CurrencyFied email');
+    assert.equal((await direct('verify-email',{token:pendingVerifyToken},pending.cookie)).status,200);
+    assert.equal((await direct('status',undefined,pending.cookie)).json.user.emailVerificationRequired,false);
+    assert.equal((await fetch(base+'/api/bootstrap',{headers:{cookie:pending.cookie!}})).status,200);
+    // A new empty password-only account can prove mailbox ownership by resetting if
+    // the password was forgotten before verification. Old unverified journals cannot.
+    const emptyEmail = 'empty@example.test';
+    const empty = await direct('register',{...form,...policy,email:emptyEmail});
+    assert.equal(empty.status,201);
+    assert.equal((await direct('forgot-password',{email:emptyEmail})).status,200);
+    const emptyToken = tokenFromMail('Reset your CurrencyFied password');
+    const emptyReset = await direct('reset-password',{token:emptyToken,newPassword});
+    assert.deepEqual(emptyReset.json,{ok:true});
+    const emptyLogin = await direct('login',{email:emptyEmail,password:newPassword});
+    assert.equal(emptyLogin.status,200);
+    assert.equal((await direct('status',undefined,emptyLogin.cookie)).json.user.emailVerified,true);
+    assert.equal((await direct('status',undefined,empty.cookie)).json.authenticated,false);
+    assert.equal((await direct('reset-password',{token:emptyToken,newPassword:password})).status,400);
+    // Existing unverified account must not be reset simply by receiving mail.
+    const old = await call('register',{...form,...policy,email:'old-unverified@example.test'});
+    assert.equal(old.res.status,201);
+    const countBefore = sendLog.filter(m=>m.subject==='Reset your CurrencyFied password').length;
+    await direct('forgot-password',{email:'old-unverified@example.test'});
+    assert.equal(sendLog.filter(m=>m.subject==='Reset your CurrencyFied password').length,countBefore);
+    const startGoogle = await direct('oauth/start',{provider:'google',intent:'signup',...policy});
+    assert.equal(startGoogle.status,200);
+    const auth = new URL(startGoogle.json.authorizationUrl);
+    providerResponse = {email:'emailonlyfixture@gmail.com',subject:'email-only-google-subject',nonce:auth.searchParams.get('nonce')!};
+    const callbackGoogle = await emailOnly.handle({method:'GET',path:'/api/auth/oauth/google/callback',
+      query:new URLSearchParams({code:'fixture-code',state:auth.searchParams.get('state')!}),
+      headers:{cookie:startGoogle.cookie},body:{},secure:true});
+    assert.equal(callbackGoogle?.headers?.Location,'/?authComplete=1');
+    const social = await direct('oauth/complete',{},callbackGoogle?.headers?.['Set-Cookie']?.split(';')[0]);
+    assert.equal(social.status,201);
+    assert.equal(social.json.recoveryCode,undefined);
+    assert.equal((await direct('status',undefined,social.cookie)).json.user.emailVerificationRequired,false);
+    const noMail = createGateway(node.host,{...cfg,resetEmail:undefined,emailOnlyRecovery:true});
+    const noMailStatus = await noMail.handle({method:'GET',path:'/api/auth/status',headers:{},secure:true,body:{}});
+    assert.equal((noMailStatus?.body as any).registrationOpen,false);
+    assert.equal((noMailStatus?.body as any).auth.emailOnlyRecovery,true);
+    console.log('Email-only signup, proof of mailbox, permanent code retirement, legacy account protection, rollback and session revocation passed.');
     console.log('Auth gateway integration passed: policy gate, email verification and recovery, Google and Apple registration and sign-in.');
   } finally {
     await new Promise<void>((resolve) => server.close(() => resolve()));
@@ -162,3 +227,4 @@ async function main() {
   }
 }
 main().catch((err) => { console.error(err); process.exitCode = 1; });
+

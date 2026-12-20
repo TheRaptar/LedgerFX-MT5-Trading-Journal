@@ -2,7 +2,6 @@ import React, { useState } from 'react';
 import { AlertCircle, ArrowLeft, ArrowRight, CheckCircle2, Eye, EyeOff } from 'lucide-react';
 import { api } from '../lib/api.ts';
 import { AuthShell } from './fx/AuthShell.tsx';
-import { RecoveryCodeStep } from './RecoveryCodeStep.tsx';
 
 type RecoveryStep = 'forgot' | 'inbox' | 'reset' | 'complete' | 'invalid';
 
@@ -34,7 +33,7 @@ type PasswordRecoveryProps = {
   resetToken?: string;
   onBackToSignIn: () => void;
   onResetComplete?: () => void;
-  onUseRecoveryCode: () => void;
+  onUseRecoveryCode?: () => void;
 };
 
 export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn, onResetComplete = onBackToSignIn, onUseRecoveryCode }: PasswordRecoveryProps) {
@@ -46,7 +45,6 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [newCode, setNewCode] = useState('');
   const [busy, setBusy] = useState(false);
 
   function changeStep(next: RecoveryStep) {
@@ -84,8 +82,7 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
     setError(null);
     setBusy(true);
     try {
-      const r = await api.resetPassword(token, newPassword);
-      setNewCode(r.recoveryCode);
+      await api.resetPassword(token, newPassword);
       setToken(undefined);
       setNewPassword('');
       setConfirmPassword('');
@@ -112,7 +109,7 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
           <>
             <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Reset your password</h1>
             <p className="mb-5 mt-1.5 text-sm leading-relaxed text-slate-400">
-              {emailEnabled ? 'Enter your email address to request a reset link.' : 'Email reset is unavailable. You can still use your saved recovery code.'}
+              {emailEnabled ? 'Enter your email address to request a reset link.' : onUseRecoveryCode ? 'Email reset is currently unavailable. Existing accounts can use their saved recovery code.' : 'Email reset is currently unavailable. Contact currencyfied@gmail.com for help.'}
             </p>
             {emailEnabled && (
               <form onSubmit={requestResetLink} className="flex flex-col gap-4">
@@ -181,7 +178,8 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
         {step === 'complete' && (
           <>
             <h1 className="mb-4 font-display text-2xl font-semibold text-slate-50">Password changed</h1>
-            <RecoveryCodeStep code={newCode} onDone={onResetComplete} actionLabel="Back to sign in" />
+            <p className="mb-5 text-sm text-slate-400">Your password has been updated. Sign in with your new password.</p>
+            <button type="button" className={primaryButtonClassName} onClick={onResetComplete}>Back to sign in</button>
           </>
         )}
 
@@ -193,7 +191,7 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
             <button type="button" className={linkClassName} onClick={onBackToSignIn} disabled={busy}>
               <ArrowLeft className="h-4 w-4" aria-hidden="true" /> Back to sign in
             </button>
-            {step !== 'reset' && (
+            {step !== 'reset' && onUseRecoveryCode && (
               <button type="button" className={linkClassName} onClick={onUseRecoveryCode} disabled={busy}>
                 Use recovery code instead
               </button>
@@ -204,3 +202,4 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
     </AuthShell>
   );
 }
+

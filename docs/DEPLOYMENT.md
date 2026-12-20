@@ -178,3 +178,33 @@ BASE_URL=http://localhost:3000 WORKER_TOKEN=... node scripts/e2e-multiuser-ui.mj
 BASE_URL=http://localhost:3000 WORKER_TOKEN=... node scripts/e2e-tabs-ui.mjs
 ```
 Run the app on one machine in Node mode with `LEDGERFX_MULTIUSER=1 CREDENTIAL_ENCRYPTION_KEY=... SESSION_SIGNING_SECRET=... WORKER_TOKEN=... npx tsx server.ts` (data in `./data`). Browser tests use three sign-ups per run, so restart the server between runs or set `REGISTER_LIMIT_PER_HOUR`.
+
+
+**Move to email-only recovery safely.** The public signup page no longer prompts
+for the original journal password; it remains an operator migration path until
+the email-only cutover. Password resets completed by verified email never issue
+a new recovery code, and invalidate the previous code and all sessions.
+
+1. Verify real Resend delivery to an isolated test address; test a complete
+   signup, mailbox verification, forgot-password and login with the new password.
+   Test Google OAuth signup/signin separately with the configured exact callback.
+2. Authenticate as the existing backup operator (do not put its token in chat)
+   and inspect the **counts only** at
+   `GET /api/worker/backup/email-recovery-readiness?offset=0`. Follow each
+   `nextOffset` until null; do not proceed if any page reports
+   `unverifiedLegacy` or `unreadable` above zero. Ask existing unverified users
+   to sign in and verify their own mailbox; never mark them verified manually.
+   Resolve any unclaimed original journal separately.
+3. Only then set `EMAIL_ONLY_RECOVERY_ENABLED=1` alongside working
+   `EMAIL_RECOVERY_ENABLED=1`, sender and secret. This removes recovery-code
+   issuance from new signup, hides the alternate code flow and disables
+   `/api/auth/recover` (HTTP 410). New code-less password accounts and
+   non-authoritative OAuth email accounts must verify the mailbox before accessing
+   any journal data, including after a config rollback. Old, unverified journals
+   cannot be reset by an unverified email. Verified legacy hashes are retired
+   when the user signs in and checks auth status; previously retained encrypted
+   backups age out normally. If mail credentials become unavailable, new signup
+   closes rather than silently issuing old codes.
+   This change does not unlock social login until valid OAuth credentials are
+   configured with the provider; no automatic linking on matching email alone.
+
