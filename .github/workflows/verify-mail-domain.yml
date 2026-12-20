@@ -9,74 +9,26 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
-      - name: Configure verified mail DNS without replacing records
+      - name: Test the verified sender with the Resend simulator
         env:
           RESEND: ${{ secrets.RESEND_API_KEY }}
           SENDER: ${{ secrets.RESET_EMAIL_FROM }}
-          CF: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           node --input-type=module <<'NODE'
           try {
-          const zone = 'currencyfied.com'
-          const from = process.env.SENDER?.trim().toLowerCase() || ''
-          const domain = from.endsWith('@currencyfied.com') ? zone : 'mail.' + zone
-          const valid = from.endsWith('@'+domain)
-          console.log('Sender domain:', valid ? domain : 'needs mail.currencyfied.com sender')
-          async function call(cf, path, data) {
-           const url = (cf ? 'https://api.cloudflare.com/client/v4/' : 'https://api.resend.com/') + path
-           const res = await fetch(url, {method:data?'POST':'GET', redirect:'error',signal:AbortSignal.timeout(12000),
-              headers:{Authorization:'Bearer '+(cf?process.env.CF:process.env.RESEND.trim()),'Content-Type':'application/json','User-Agent':'CurrencyFied-DomainSetup/1.0'},
-              body:data ? JSON.stringify(data) : undefined})
-           if (!res.ok && !cf) {
-             const problem=await res.json().catch(()=>({}))
-             console.log('Resend response category:', ['restricted_api_key','invalid_api_key','missing_api_key','invalid_access','validation_error','unauthorized','invalid_api_key_scope'].includes(problem.name)?problem.name:'unknown')
-           }
-           if (!res.ok) throw Error((cf?'Cloudflare':'Resend')+' '+(data?'write':'read')+' status '+res.status)
-           const json=await res.json()
-           return cf ? json.result : json
+          const sender=process.env.SENDER?.trim()
+          if (!/^[^@\s]+@mail\.currencyfied\.com$/i.test(sender)) throw Error('Unexpected sender domain')
+          const res=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
+          headers:{Authorization:'Bearer '+process.env.RESEND.trim(),'User-Agent':'CurrencyFied-EmailCheck/1.0','Content-Type':'application/json'},
+          body:JSON.stringify({from:'CurrencyFied <'+sender+'>',to:['delivered@resend.dev'],subject:'CurrencyFied sender validation',text:'Email delivery simulation. No account data or credentials.'})})
+          console.log('Simulator status',res.status)
+          if(!res.ok){
+           const data=await res.json().catch(()=>({}))
+           if(/domain.*(not verified|verify|unverified)/i.test(data.message||'')) throw Error('Sender domain not verified')
+           if(/restrict|scope|authorized/i.test(data.message||'')) throw Error('Check sending key permissions')
+           throw Error('Resend rejected the simulation')
           }
-          const zones = await call(true,'zones?name='+zone).catch(e=>{console.log(e.message);return []})
-          const zid = zones.find(z=>z.name===zone)?.id
-          console.log('Cloudflare zone accessible:',Boolean(zid))
-          if(zid) await call(true,'zones/'+zid+'/dns_records?name=send.mail.currencyfied.com').then(()=>console.log('DNS read allowed')).catch(e=>console.log('DNS read unavailable',e.message))
-          console.log('Key format consistent:',/^re_[A-Za-z0-9_-]+$/.test(process.env.RESEND?.trim()))
-          const domains = (await call(false,'domains')).data
-          let d = domains.find(item=>item.name===domain)
-          if (!d) {
-           if(domains.length) throw Error('Existing domain differs. No changes.')
-           await new Promise(r=>setTimeout(r,900))
-           d=await call(false,'domains',{name:domain,open_tracking:false,click_tracking:false})
-           console.log('Created sending domain:',domain)
-          }
-          await new Promise(r=>setTimeout(r,900))
-          d=await call(false,'domains/'+encodeURIComponent(d.id))
-          if(d.name!==domain||d.open_tracking||d.click_tracking) throw Error('Check domain or disable tracking first')
-          console.log('Domain status:',d.status)
-          if(d.status==='verified') process.exit(valid?0:1)
-          if(!zid)throw Error('Cloudflare zone access required')
-          const endpoint='zones/'+zid+'/dns_records'
-          const list=[]
-          for(const record of d.records.filter(r=>['SPF','DKIM'].includes(r.record))) {
-           const label=record.record==='DKIM'?'resend._domainkey':'send'
-           const name=label+'.'+domain
-           const type=record.type
-           const content=record.value
-           if(![label,name,name.slice(0,-zone.length-1)].includes(record.name))throw Error('Unexpected DNS name')
-           if(record.record==='DKIM'?type!=='TXT'||!/^p=[A-Za-z0-9+/=]+$/.test(content):type==='TXT'?!/^v=spf1 include:amazonses\.com ~all$/.test(content):type!=='MX'||!/^feedback-smtp\.[a-z0-9-]+\.amazonses\.com\.?$/.test(content))throw Error('Unexpected sending record')
-           const existing=await call(true,endpoint+'?name='+name)
-           if(existing.some(x=>x.type==='CNAME'))throw Error('CNAME conflict')
-           const matches=existing.filter(x=>x.type===type)
-           if(matches.length){
-            if(matches.length!==1||matches[0].content.replaceAll('"','').replace(/\.$/,'')!==content.replace(/\.$/,''))throw Error('Existing DNS record differs')
-           } else list.push({name,type,content,ttl:1,...(type==='MX'?{priority:record.priority??10}:{})})
-          }
-          if(d.records.filter(r=>['SPF','DKIM'].includes(r.record)).length!==3)throw Error('Unexpected record count')
-          for(const record of list){
-           await call(true,endpoint,record)
-           console.log('Added',record.type,record.name)
-          }
-          await call(false,'domains/'+encodeURIComponent(d.id)+'/verify',{})
-          console.log('Requested Resend verification')
+          console.log('Resend accepted simulated delivery')
           } catch(e) {
             console.error(/^[a-zA-Z0-9 .:]+$/.test(e.message) ? e.message : 'Configuration failed')
             process.exitCode=1
