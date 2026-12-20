@@ -152,6 +152,13 @@ function migrateSchema(db: SyncDb): void {
       payload TEXT NOT NULL,
       updated_at TEXT NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS mt5_live_sync (
+      account_id TEXT PRIMARY KEY,
+      generation TEXT NOT NULL,
+      lease_hash TEXT,
+      expires_at INTEGER NOT NULL DEFAULT 0,
+      last_import_at INTEGER
+    );
     CREATE TABLE IF NOT EXISTS mt5_credentials (
       account_id TEXT PRIMARY KEY,
       password_type TEXT NOT NULL,
@@ -771,6 +778,8 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     ),
   );
 
+  const liveInfo = new Map<string, any>((db.prepare('SELECT * FROM mt5_live_sync').all() as any[])
+    .map((r) => [String(r.account_id), r]));
   const accounts: MT5Account[] = accountRows.map((r) => ({
     id: String(r.id),
     friendlyName: String(r.friendly_name),
@@ -792,6 +801,13 @@ export function loadBootstrapPayload(db: SyncDb): BootstrapPayload {
     passwordType: (credentialInfo.get(String(r.id))?.password_type as MT5Account['passwordType']) ?? null,
     credentialMode: (credentialInfo.get(String(r.id))?.store_mode as MT5Account['credentialMode']) ?? null,
     masterConsentAt: credentialInfo.get(String(r.id))?.consent_at ?? null,
+    liveSyncAvailable: process.env.LIVE_SYNC_ENABLED === 'true' && /^[A-Za-z0-9_-]{43}$/.test(process.env.LIVE_SYNC_HOST_TOKEN ?? ''),
+    liveSyncRequested: liveInfo.has(String(r.id)),
+    liveSyncState: !liveInfo.has(String(r.id)) ? 'off' :
+      Number(liveInfo.get(String(r.id)).expires_at) <= Date.now() ? 'waiting' :
+      liveInfo.get(String(r.id)).last_import_at ? 'active' : 'starting',
+    liveSyncLastImportUtc: liveInfo.get(String(r.id))?.last_import_at ?
+      new Date(Number(liveInfo.get(String(r.id)).last_import_at)).toISOString() : null,
     syncIntervalMinutes: Number(r.sync_interval_minutes ?? 720),
     lastAttemptUtc: r.last_attempt_utc ? String(r.last_attempt_utc) : null,
     nextSyncDueUtc: r.next_sync_due_utc ? String(r.next_sync_due_utc) : null,
@@ -978,3 +994,4 @@ function safeJsonParse<T>(raw: string, fallback: T): T {
     return fallback;
   }
 }
+

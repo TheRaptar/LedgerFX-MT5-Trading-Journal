@@ -71,3 +71,92 @@ python3 -m unittest discover -s mt5-collector/oracle -p 'test_*.py' -v
 
 The IPC tests use a fake MT5 module. A passing test suite does not validate a
 real Wine installation or live broker connection.
+
+
+## Website-managed live fleet (pilot, disabled by default)
+
+This is the production-code path for users who do **not** install anything.
+A user stores their Investor password in CurrencyFied, then enables
+**Near-real-time sync** in Accounts. The registry admits at most the configured
+number of leases (one per tenant), each with a distinct account-only ingest
+capability. An Oracle supervisor creates a separate disposable Wine prefix per
+lease, logs in with the Investor password via the MT5 Python bridge, and starts
+the transaction EA automatically. Idle lease heartbeats check process/account
+health, **not** trade history. MT5 deal collection happens on startup, native
+`OnTradeTransaction()` notifications, reconnect and failure catch-up only.
+Scheduled managed sync remains independent; queued users receive scheduled imports
+until a live slot opens. Candle imports stay with scheduled sync.
+
+### Staging and operator setup (one time, NOT per customer)
+
+1. Use an **isolated staging** CurrencyFied deployment with disposable test
+   users and a separate database. Do not set the enable flag in production
+   until all acceptance tests below pass. Generate a new 32-byte base64url
+   secret (43 characters); never reuse the scheduled worker, backup or session
+   signing secret. Put it in the staging Worker's secret
+   `LIVE_SYNC_HOST_TOKEN`; set `LIVE_SYNC_ENABLED=true` and
+   `LIVE_SYNC_MAX_SESSIONS=1` in staging only. Set the same secret in an
+   operator-owned 0600 file on the Oracle host. Do not put it in the repo,
+   chat, command-line arguments, or logs.
+2. Run as a dedicated unprivileged Linux operator/service account, on a private
+   Xvfb display (no public VNC or X11). Keep the existing backup jobs intact.
+   Prepare a clean **portable** Wine template:
+   - MT5 executable: `drive_c/CurrencyFied/MT5/terminal64.exe`
+   - x64 Windows Python: `drive_c/CurrencyFied/Python/python.exe`
+   - compiled EA: `drive_c/CurrencyFied/MT5/MQL5/Experts/CurrencyFiedTradeEvents.ex5`
+     (compile current .mq5 in MetaEditor).
+   - Install `requirements-events.txt` with that Windows Python, in the
+     template prefix. Prepare an MT5 profile with one chart; startup INI
+     attaches the EA to its first chart (MetaQuotes [startup documentation](https://www.metatrader5.com/en/terminal/help/start_advanced/start)).
+     The EA stays inert until a connected read-only account is present.
+   - Do the manual demo/IPC/native-event gate above first. Use an Investor
+     password only; validate that startup and login create the expected
+     marker, then that natural trade transactions wake the collector.
+     Remove all demo credentials, account databases, broker data/logs and
+     markers from the template; confirm it cannot log in without credentials.
+     Quit MT5 and stop wineserver for this prefix. The template must contain
+     **no** saved credentials, other EAs or other users' data. Only then create
+     the operator-owned empty marker `.currencyfied-template-validated`.
+3. From a trusted repo checkout, in the dedicated service account, start the
+   staging supervisor with paths appropriate for that machine:
+
+   ```bash
+   export CF_ORIGIN='https://YOUR-ISOLATED-STAGING-HOST'
+   export CF_LIVE_HOST_TOKEN_FILE="$HOME/.config/currencyfied/live-host-token"
+   python3 mt5-collector/oracle/live_supervisor.py \
+     --template "$HOME/.currencyfied-template" \
+     --state "$HOME/.currencyfied-sessions" --display :97 --capacity 1
+   ```
+
+   Use a private display with the appropriate XAUTHORITY. Run under a service
+   manager with a dedicated user, restart policy and control-group termination
+   (including Wine children) only after the manual pilot passes. No public
+   inbound port is required. The host requires HTTPS, at least 400 MB available
+   RAM and 6 GiB free disk before admitting new sessions; the registry also
+   caps sessions. Prefixes are private to the non-root service user and never
+   reused across accounts. This is process/data separation on a trusted host,
+   not a hostile-code sandbox. Do not allow arbitrary EAs, uploads or customer
+   code on the server. Consider per-slot OS identities before public activation.
+
+### Acceptance and rollout gates
+
+- Verify single demo-account startup, native notifications under Wine, account
+  identity and disabled trading flag. The host will not report live on a fresh
+  session before accepted ingest. If the broker's chart/profile won't start
+  the EA, stay on scheduled sync; repair the template and re-test.
+- Test offline/restart recovery; verify replay is duplicate-safe and there is
+  no history polling when idle. Measure end-to-end latency from naturally
+  occurring demo events; do not place orders for testing.
+- Attempt two separate demo users **only** if memory/CPU/swap and disk
+  measurements allow. Raise both staging registry and host limits to 2 for
+  that trial. Confirm each token fails against the other account, revocation
+  stops renew/ingest, prefixes are removed, and a third user remains queued.
+- The existing 1 GB Micro is not a promise of even one successful MT5 session,
+  much less two. Default capacity is one; never increase on assumption.
+  Always Free capacity, quotas and uptime are not unlimited; monitor usage.
+- Do not activate the public production flag until the operator approves
+  actual measured capacity, privacy/credential isolation, and reliability.
+  Rollback: stop the supervisor and remove the enable flag; scheduled jobs
+  are unchanged. Pending live leases expire after three minutes and old
+  capability tokens are revoked on disable, disconnect, credential replacement,
+  or expiry.

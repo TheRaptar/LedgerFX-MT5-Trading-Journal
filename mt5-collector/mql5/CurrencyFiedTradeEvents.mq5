@@ -1,7 +1,7 @@
 // CurrencyFied: a read-only, credential-free transaction notification EA.
 // Attach ONE instance to the investor-only terminal. No order or HTTP calls.
 #property strict
-#property version "1.00"
+#property version "1.01"
 
 const string SIGNAL_FILE = "CurrencyFied.trade-signal";
 long revision = 0;
@@ -63,9 +63,11 @@ void CheckConnection()
 
 int OnInit()
 {
-   if(!InvestorSessionReady())
+   // The managed terminal may start before Python supplies its read-only login.
+   // Remain inert while disconnected; never emit a marker for trading-enabled sessions.
+   if(TerminalInfoInteger(TERMINAL_CONNECTED) && AccountInfoInteger(ACCOUNT_TRADE_ALLOWED))
    {
-      Print("CurrencyFied requires a connected, read-only Investor Password session.");
+      Print("CurrencyFied refuses a trading-enabled session.");
       return INIT_FAILED;
    }
    // This timer only notices reconnects/retries failed local marker writes.
@@ -102,3 +104,4 @@ void OnDeinit(const int reason)
 {
    EventKillTimer();
 }
+

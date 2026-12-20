@@ -192,6 +192,10 @@ export const api = {
     apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/credentials`, { method: 'DELETE' }),
   syncNow: (id: string) =>
     apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/sync-now`, { method: 'POST' }),
+  setLiveSync: async (id: string, enabled: boolean) => {
+    await apiRequest<{ ok: boolean }>('/api/auth/live-sync',{method:'POST',body:JSON.stringify({accountId:id,enabled})});
+    return apiRequest<BootstrapPayload>('/api/bootstrap');
+  },
   setSyncInterval: (id: string, minutes: number) =>
     apiRequest<BootstrapPayload>(`/api/accounts/${encodeURIComponent(id)}/sync-interval`, {
       method: 'PATCH',
@@ -346,3 +350,4 @@ export const api = {
       method: 'DELETE',
     }),
 };
+

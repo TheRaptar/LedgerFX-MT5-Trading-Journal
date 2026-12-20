@@ -7,6 +7,9 @@ process.env.CREDENTIAL_ENCRYPTION_KEY = 'test-master-key-0123456789abcdef0123456
 process.env.SESSION_SIGNING_SECRET = 'test-session-secret-0123456789abcdef0123456789';
 process.env.WORKER_TOKEN = 'test-worker-token-0123456789abcdef';
 process.env.BACKUP_TOKEN = 'test-backup-token-0123456789abcdef';
+process.env.LIVE_SYNC_ENABLED = 'true';
+process.env.LIVE_SYNC_HOST_TOKEN = 'L'.repeat(43);
+process.env.LIVE_SYNC_MAX_SESSIONS = '2';
 process.env.REGISTER_LIMIT_PER_HOUR = '50';
 process.env.REGISTRATION_OPEN = 'true';
 process.env.AUTH_TERMS_URL = 'https://docs.example.test/terms';
@@ -442,6 +445,56 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(claim2.json.jobs.find((j: any) => j.storeName === daveEntry.storeName)?.password, 'dave-investor-pw');
   });
 
+  await test('live fleet: two tenants, scoped leases, cap, real tenant ingest, revocation and scheduled fallback', async () => {
+    const c1 = new Client('live1'), c2 = new Client('live2'), c3 = new Client('live3');
+    const accounts: string[] = [];
+    for (const [idx, c] of [c1,c2,c3].entries()) {
+      assert.equal((await c.call('POST','/api/auth/register',{email:`live${idx}@example.test`,password:PW,displayName:'Live test'})).status,201);
+      const created = await c.call('POST','/api/accounts/connect',{accountLogin:String(810000+idx),brokerServer:'Pepperstone-Demo',password:`investor-${idx}`,passwordType:'investor',mode:'stored'});
+      assert.equal(created.status,201);
+      accounts.push(created.json.accountId);
+    }
+    const hostToken = process.env.LIVE_SYNC_HOST_TOKEN!;
+    const claim = () => worker('POST','/api/worker/live/claim',{},hostToken);
+    assert.equal((await worker('POST','/api/worker/live/claim',{},process.env.WORKER_TOKEN!)).status,401);
+    assert.equal((await claim()).json.job,null);
+    assert.equal((await c1.call('POST','/api/auth/live-sync',{accountId:accounts[1],enabled:true})).status,400);
+    for (const [idx,c] of [c1,c2,c3].entries()) {
+      assert.equal((await c.call('POST','/api/auth/live-sync',{accountId:accounts[idx],enabled:true})).status,200);
+    }
+    const first = (await claim()).json.job, second = (await claim()).json.job;
+    assert.ok(first && second); assert.notEqual(first.storeName,second.storeName);
+    assert.equal((await claim()).json.job,null);
+    const [a,b] = [first,second];
+    const pathFor = (job: any, action='ingest') => `/api/worker/live/${action}/${job.storeName}/${job.accountId}`;
+    assert.equal((await worker('POST',pathFor(b),batchFor(b.login),a.sessionToken)).status,401);
+    assert.ok((await worker('POST',pathFor(a),batchFor(a.login,'Pepperstone-Demo',true),a.sessionToken)).status >= 400);
+    assert.equal((await worker('POST',pathFor(a),batchFor(a.login),a.sessionToken)).status,200);
+    const owner = [c1,c2,c3][accounts.indexOf(a.accountId)];
+    const other = [c1,c2,c3][accounts.indexOf(b.accountId)];
+    assert.equal((await owner.call('GET','/api/bootstrap')).json.accounts[0].liveSyncState,'active');
+    assert.equal((await owner.call('GET','/api/bootstrap')).json.deals.length,2);
+    assert.equal((await other.call('GET','/api/bootstrap')).json.deals.length,0);
+    assert.equal((await worker('POST','/api/worker/claim',{},a.sessionToken)).status,401);
+    const control = (job: any, action: string) => fetch(base+pathFor(job,action),{
+      method:'POST',headers:{Authorization:`Bearer ${job.sessionToken}`,'X-CurrencyFied-Live-Host':hostToken,'Content-Type':'application/json'},body:JSON.stringify({healthy:true})
+    });
+    assert.equal((await control(a,'renew')).status,200);
+    assert.equal((await owner.call('POST','/api/auth/live-sync',{accountId:a.accountId,enabled:false})).status,200);
+    assert.equal((await worker('POST',pathFor(a),batchFor(a.login),a.sessionToken)).status,401);
+    assert.equal((await control(a,'renew')).status,401);
+    // Disabling doesn't release the physical slot until the supervisor confirms teardown.
+    assert.equal((await claim()).json.job,null);
+    assert.equal((await control(a,'release')).status,200);
+    const third = (await claim()).json.job;
+    assert.ok(third); assert.notEqual(third.storeName,a.storeName); assert.notEqual(third.storeName,b.storeName);
+    assert.equal((await other.call('DELETE',`/api/accounts/${b.accountId}/credentials`)).status,200);
+    assert.equal((await worker('POST',pathFor(b),batchFor(b.login),b.sessionToken)).status,401);
+    const scheduled = (await owner.call('POST',`/api/accounts/${a.accountId}/sync-now`));
+    assert.equal(scheduled.status,200);
+    assert.equal((await owner.call('GET','/api/bootstrap')).json.accounts[0].liveSyncRequested,false);
+  });
+
   await test('the original single-owner journal can be claimed once, with its data kept and collector URLs still working', async () => {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lfx-legacy-'));
     const legacyFile = path.join(dir, 'ledgerfx.sqlite');
@@ -473,3 +526,4 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
   fs.rmSync(dataDir, { recursive: true, force: true });
   process.exit(0);
 })().catch((e) => { console.error('FAIL', e); server.close(); process.exit(1); });
+

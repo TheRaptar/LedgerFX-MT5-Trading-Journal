@@ -56,7 +56,7 @@ def validate_push_url(url: str) -> str:
             "Refusing to send data over plain HTTP to a remote host. Use an https:// URL "
             "(plain http is only allowed for localhost during development)."
         )
-    if "/api/ingest/" not in parsed.path and "/api/worker/ingest/" not in parsed.path:
+    if "/api/ingest/" not in parsed.path and "/api/worker/ingest/" not in parsed.path and "/api/worker/live/ingest/" not in parsed.path:
         raise ValueError("--push-url must point at CurrencyFied's ingest endpoint: .../api/ingest/<accountId>.")
     return url.strip()
 
@@ -90,6 +90,13 @@ def post_json(
 ) -> Dict[str, Any]:
     """POST one JSON batch. Retries only transient failures (network errors, 429, 5xx); 4xx is final."""
     body = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    # Never redirect live account data or its short-lived capability.
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            return None
+    open_request = (urllib.request.build_opener(NoRedirect()).open
+                    if "/api/worker/live/ingest/" in urlparse(url).path
+                    else urllib.request.urlopen)
     last_error = "unknown error"
 
     for attempt in range(1, max(1, retries) + 1):
@@ -104,7 +111,7 @@ def post_json(
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310 - scheme validated above
+            with open_request(request, timeout=timeout) as response:  # noqa: S310 - scheme validated above
                 return json.loads(response.read().decode("utf-8") or "{}")
         except urllib.error.HTTPError as exc:
             detail = ""

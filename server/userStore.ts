@@ -210,7 +210,7 @@ export const userOps = {
   wipeUser(db: SyncDb, ctx: UserCtx, password: string): boolean {
     if (!userOps.checkLogin(db, ctx, password).ok) return false;
     for (const t of [
-      'mt5_credentials', 'trade_screenshots', 'mt5_deals', 'mt5_open_positions', 'balance_operations', 'trade_journals', 'daily_journals',
+      'mt5_live_sync', 'mt5_credentials', 'trade_screenshots', 'mt5_deals', 'mt5_open_positions', 'balance_operations', 'trade_journals', 'daily_journals',
       'periodic_reviews', 'calendar_events', 'mt5_accounts', 'audit_logs', 'auth_sessions', 'user_profile', 'user_auth_tokens', 'user_auth_meta', 'app_meta',
     ]) {
       db.exec(`DELETE FROM ${t}`);
@@ -230,6 +230,7 @@ export const userOps = {
     if (!dump || dump.version !== 1 || typeof dump.tables !== 'object' || !dump.tables) throw new Error('Not a CurrencyFied backup.');
     db.transaction(() => {
       db.exec('DELETE FROM user_auth_tokens');
+      db.exec('DELETE FROM mt5_live_sync');
       for (const t of BACKUP_TABLES) db.exec(`DELETE FROM ${t}`);
       for (const t of BACKUP_TABLES) {
         for (const row of dump.tables![t] ?? []) {
@@ -270,6 +271,7 @@ export const userOps = {
       input.passwordType === 'master' ? MASTER_CONSENT_VERSION : null,
       now.toISOString(), expires,
     );
+    db.prepare('DELETE FROM mt5_live_sync WHERE account_id = ?').run(input.accountId);
     const nextDueUtc = now.toISOString();
     db.prepare(
       `UPDATE mt5_accounts SET connection_type = 'managed', sync_state = 'verifying', sync_error_code = NULL, sync_error_detail = NULL,
@@ -280,6 +282,7 @@ export const userOps = {
   },
 
   clearCredentials(db: SyncDb, _ctx: UserCtx, accountId: string, reason = 'User disconnected the account.'): void {
+    db.prepare('DELETE FROM mt5_live_sync WHERE account_id = ?').run(accountId);
     db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(accountId);
     db.prepare(
       `UPDATE mt5_accounts SET sync_state = 'disconnected', next_sync_due_utc = NULL, encrypted_credentials = NULL, sync_notice = ? WHERE id = ?`,
@@ -293,6 +296,56 @@ export const userOps = {
     const due = new Date().toISOString();
     db.prepare('UPDATE mt5_accounts SET next_sync_due_utc = ? WHERE id = ?').run(due, accountId);
     return due;
+  },
+
+  /** Explicit account-owner opt-in. Master or once-only passwords are never eligible. */
+  setLiveSync(db: SyncDb, _ctx: UserCtx, accountId: string, enabled: boolean): { generation: string | null } | null {
+    if (!enabled) {
+      db.prepare('DELETE FROM mt5_live_sync WHERE account_id=?').run(accountId);
+      return { generation: null };
+    }
+    const credential = db.prepare(`SELECT c.account_id FROM mt5_credentials c JOIN mt5_accounts a ON a.id=c.account_id
+      WHERE c.account_id=? AND c.password_type='investor' AND c.store_mode='stored' AND c.expires_at IS NULL`).get(accountId);
+    if (!credential) return null;
+    const previous = db.prepare('SELECT generation FROM mt5_live_sync WHERE account_id=?').get(accountId) as any;
+    const generation = previous?.generation ?? crypto.randomUUID();
+    db.prepare('INSERT OR IGNORE INTO mt5_live_sync (account_id,generation) VALUES (?,?)').run(accountId,generation);
+    return { generation };
+  },
+  liveGrant(db: SyncDb, ctx: UserCtx, accountId: string, generation: string, hash: string, expires: number) {
+    const row = db.prepare(`SELECT c.ciphertext, a.account_login, a.broker_server, a.last_sync_utc FROM mt5_live_sync l
+      JOIN mt5_credentials c ON c.account_id=l.account_id JOIN mt5_accounts a ON a.id=l.account_id
+      WHERE l.account_id=? AND l.generation=? AND c.password_type='investor' AND c.store_mode='stored'
+      AND c.expires_at IS NULL`).get(accountId,generation) as any;
+    if (!row) return null;
+    let password: string;
+    try { password = openSecret(String(row.ciphertext),credentialAad(ctx.storeName,accountId,'investor')); }
+    catch { return null; }
+    db.prepare('UPDATE mt5_live_sync SET lease_hash=?,expires_at=?,last_import_at=NULL WHERE account_id=? AND generation=?')
+      .run(hash,expires,accountId,generation);
+    return { storeName: ctx.storeName, accountId, login: String(row.account_login), server: String(row.broker_server),
+      password, since: row.last_sync_utc ?? null };
+  },
+  liveValid(db: SyncDb, _ctx: UserCtx, accountId: string, generation: string, hash: string, now: number): boolean {
+    return Boolean(db.prepare(`SELECT 1 FROM mt5_live_sync l
+      JOIN mt5_credentials c ON c.account_id=l.account_id JOIN mt5_accounts a ON a.id=l.account_id
+      WHERE l.account_id=? AND l.generation=? AND l.lease_hash=? AND l.expires_at>?
+      AND c.password_type='investor' AND c.store_mode='stored' AND c.expires_at IS NULL`).get(accountId,generation,hash,now));
+  },
+  liveRenew(db: SyncDb, ctx: UserCtx, accountId: string, generation: string, hash: string, now: number, expires: number, healthy: boolean): boolean {
+    if (!userOps.liveValid(db,ctx,accountId,generation,hash,now)) return false;
+    db.prepare('UPDATE mt5_live_sync SET expires_at=?,last_import_at=CASE WHEN ? THEN last_import_at ELSE NULL END WHERE account_id=? AND lease_hash=?')
+      .run(expires,healthy ? 1 : 0,accountId,hash);
+    return true;
+  },
+  liveRelease(db: SyncDb, _ctx: UserCtx, accountId: string, hash: string): void {
+    db.prepare('UPDATE mt5_live_sync SET lease_hash=NULL,expires_at=0 WHERE account_id=? AND lease_hash=?').run(accountId,hash);
+  },
+  liveIngest(db: SyncDb, ctx: UserCtx, accountId: string, generation: string, hash: string, candles: boolean, body: unknown) {
+    if (!userOps.liveValid(db,ctx,accountId,generation,hash,Date.now())) return { ok: false as const, status: 401, error: 'Live session expired or revoked.' };
+    const result = candles ? userOps.ingestCandles(db,ctx,accountId,body) : userOps.ingest(db,ctx,accountId,body);
+    if (!candles && result.ok) db.prepare('UPDATE mt5_live_sync SET last_import_at=? WHERE account_id=? AND lease_hash=?').run(Date.now(),accountId,hash);
+    return result;
   },
 
   /** Decrypts credentials for the sync worker (in memory only). Refuses unconsented Master passwords and expired one-time credentials. */
@@ -365,6 +418,7 @@ export const userOps = {
     const info = describeSyncError(code, { passwordType: cred?.password_type });
     const failures = Number(acc.consecutive_failures) + 1;
     if (code === 'trade_session_refused' && cred) {
+      db.prepare('DELETE FROM mt5_live_sync WHERE account_id = ?').run(report.accountId);
       // A password labelled Investor actually allows trading: do not keep it.
       db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(report.accountId);
       appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'Password allowed trading but was not approved as a Master password; deleted.');
@@ -408,3 +462,4 @@ export function listQueueEntries(db: SyncDb): Array<{ accountId: string; nextDue
     (r) => ({ accountId: String(r.id), nextDueUtc: String(r.due) }),
   );
 }
+
