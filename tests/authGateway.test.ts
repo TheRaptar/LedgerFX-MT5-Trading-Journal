@@ -5,12 +5,15 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import express from 'express';
-import { createGateway, type GatewayConfig } from '../server/gateway.ts';
+import { authConfigFromEnv, createGateway, type GatewayConfig } from '../server/gateway.ts';
 import { createNodeHost, expressMultiUser } from '../server/hostNode.ts';
 import { registerRoutes } from '../server/routes.ts';
 import type { AppLike } from '../server/web.ts';
 
 const origin = 'https://app.example.test';
+const productionFlags = { PUBLIC_APP_ORIGIN: origin, EMAIL_RECOVERY_ENABLED: '1', EMAIL_ONLY_RECOVERY_ENABLED: 'when-configured' };
+assert.equal(authConfigFromEnv(productionFlags).emailOnlyRecovery, false);
+assert.equal(authConfigFromEnv({ ...productionFlags, RESEND_API_KEY: 're_test', RESET_EMAIL_FROM: 'reset@example.test' }).emailOnlyRecovery, true);
 const sessionSecret = 'fixture-session-abcdefghijklmnopqrstuvwxyz0123456789';
 const termsUrl = 'https://published.example.test/terms';
 const privacyUrl = 'https://published.example.test/privacy';

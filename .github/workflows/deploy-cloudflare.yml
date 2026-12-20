@@ -43,3 +43,37 @@ jobs:
             OWNER_PASSCODE
         env:
           OWNER_PASSCODE: ${{ secrets.OWNER_PASSCODE }}
+      - name: Apply configured sign-in and verified email sender pairs
+        if: github.ref == 'refs/heads/main'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: 3168cf634a23cb622605601c7287cec1
+          GOOGLE_OAUTH_CLIENT_ID: ${{ secrets.GOOGLE_OAUTH_CLIENT_ID }}
+          GOOGLE_OAUTH_CLIENT_SECRET: ${{ secrets.GOOGLE_OAUTH_CLIENT_SECRET }}
+          APPLE_OAUTH_CLIENT_ID: ${{ secrets.APPLE_OAUTH_CLIENT_ID }}
+          APPLE_OAUTH_CLIENT_SECRET: ${{ secrets.APPLE_OAUTH_CLIENT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          RESET_EMAIL_FROM: ${{ secrets.RESET_EMAIL_FROM }}
+        run: |
+          node --input-type=module <<'NODE'
+          import {execFileSync} from 'node:child_process';
+          const values = {};
+          for (const [id, key] of [
+            ['GOOGLE_OAUTH_CLIENT_ID','GOOGLE_OAUTH_CLIENT_SECRET'],
+            ['APPLE_OAUTH_CLIENT_ID','APPLE_OAUTH_CLIENT_SECRET'],
+            ['RESET_EMAIL_FROM','RESEND_API_KEY'],
+          ]) {
+            const a = process.env[id]?.trim(), b = process.env[key]?.trim();
+            if (!a && !b) continue;
+            if (!a || !b) throw Error('Incomplete configuration for ' + id);
+            if (id === 'RESET_EMAIL_FROM' && (!/^re_[A-Za-z0-9_-]+$/.test(b) || !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(a)))
+              throw Error('Check the verified sender address and sending-only key.');
+            values[id] = a;
+            values[key] = b;
+          }
+          if (Object.keys(values).length) {
+            execFileSync('./node_modules/.bin/wrangler', ['secret','bulk'], {
+              input: JSON.stringify(values), stdio: ['pipe','inherit','inherit']
+            });
+          }
+          NODE

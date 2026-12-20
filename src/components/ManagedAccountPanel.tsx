@@ -10,11 +10,6 @@ interface Props {
   onPayload: (payload: unknown) => void;
 }
 
-const INTERVALS = [
-  { m: 360, label: 'Every 6 hours' },
-  { m: 720, label: 'Twice a day' },
-  { m: 1440, label: 'Once a day' },
-];
 
 function when(iso?: string | null): string {
   if (!iso) return 'never';
@@ -65,7 +60,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
               <div className="text-slate-500 dark:text-slate-400">
                 {account.liveSyncState === 'active' ? 'Live session connected' :
                   account.liveSyncState === 'starting' ? 'Connecting to MT5' :
-                  account.liveSyncRequested ? 'Waiting for server capacity or reconnect' : 'Off · scheduled sync continues'}
+                  account.liveSyncRequested ? 'Waiting for server capacity or reconnect' : 'Off'}
               </div>
             </div>
             <button type="button" disabled={busy !== null} className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 font-medium"
@@ -73,7 +68,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
               {account.liveSyncRequested ? 'Turn off' : 'Enable'}
             </button>
           </div>
-          <p className="text-slate-500 dark:text-slate-400">Read-only, server-managed MT5. No download needed. Scheduled sync is retained if a live slot is unavailable.</p>
+          <p className="text-slate-500 dark:text-slate-400">Read-only, server-managed MT5. No download needed. Use Sync now if a live slot is unavailable.</p>
           {account.liveSyncLastImportUtc && <p>Last live import: {when(account.liveSyncLastImportUtc)}</p>}
         </div>
       )}
@@ -98,17 +93,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
 
       <dl className="grid grid-cols-2 sm:grid-cols-3 gap-3">
         <div><dt className="text-slate-500 dark:text-slate-400">Last synced</dt><dd className="mt-0.5 text-slate-900 dark:text-slate-100">{when(account.lastSyncUtc)}</dd></div>
-        <div><dt className="text-slate-500 dark:text-slate-400">Next sync</dt><dd className="mt-0.5 text-slate-900 dark:text-slate-100">{hasCreds && account.credentialMode !== 'once' ? when(account.nextSyncDueUtc) : '–'}</dd></div>
-        <div>
-          <dt className="text-slate-500 dark:text-slate-400"><label htmlFor={`int-${account.id}`}>Sync schedule</label></dt>
-          <dd className="mt-0.5">
-            <select id={`int-${account.id}`} disabled={!hasCreds || busy !== null} value={account.syncIntervalMinutes ?? 720}
-              onChange={(e) => run('interval', () => api.setSyncInterval(account.id, Number(e.target.value)))}
-              className="w-full px-2 py-1 rounded border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100">
-              {INTERVALS.map((i) => <option key={i.m} value={i.m}>{i.label}</option>)}
-            </select>
-          </dd>
-        </div>
+
       </dl>
 
       <div className="flex flex-wrap gap-2">

@@ -4,15 +4,10 @@
 # This workflow only needs TWO repository secrets, set once by the operator (never per user):
 #   LEDGERFX_URL   e.g. https://currencyfied.com
 #   WORKER_TOKEN   the same value as the WORKER_TOKEN Worker secret
-# Repository variable (optional): MT5_SYNC_ENABLED=true turns on the schedule (manual runs always work).
-#
-# Cost control: LedgerFX (Cloudflare cron, free) starts this workflow only when an account is due. A cheap Linux pre-check asks LedgerFX whether any account is due. The expensive Windows job
-# (which needs the MT5 terminal) only starts when something is actually due.
+# On-demand connection checks and explicit Sync now only.
 name: MT5 Managed Sync
 
 on:
-  schedule:
-    - cron: "37 */6 * * *"       # fallback only: the free Cloudflare cron normally starts runs (see docs/DEPLOYMENT.md)
   workflow_dispatch:
     inputs:
       mode:
@@ -30,7 +25,6 @@ permissions:
 
 jobs:
   precheck:
-    if: github.event_name == 'workflow_dispatch' || vars.MT5_SYNC_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     outputs:
@@ -90,22 +84,4 @@ jobs:
           WORKER_TOKEN: ${{ secrets.WORKER_TOKEN }}
         run: python ledgerfx_worker.py
 
-      - name: Capture desktop for diagnosis (failure only)
-        if: failure()
-        shell: pwsh
-        run: |
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.SystemInformation]::VirtualScreen
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $bmp.Save((Join-Path $env:RUNNER_TEMP "desktop.png"))
-
-      - name: Upload desktop screenshot (failure only, kept 1 day)
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: desktop-on-failure
-          path: ${{ runner.temp }}/desktop.png
-          retention-days: 1
-          if-no-files-found: ignore
+      # No desktop screenshots or account artifacts are uploaded.

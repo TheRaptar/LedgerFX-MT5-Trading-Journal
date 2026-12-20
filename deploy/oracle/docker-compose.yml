@@ -1,11 +1,14 @@
 # Oracle Always Free node.
-#   Default (always on): `backup`  -> nightly encrypted export of every user to Oracle Object Storage.
+#   Manual only: docker compose run --rm backup
 #   Optional profile "standby":    a Node copy of LedgerFX behind HTTPS, for emergencies (see docs/DEPLOYMENT.md).
 # Secrets live in /opt/ledgerfx/deploy/oracle/.env on the VM only. Never commit that file.
 services:
   backup:
+    profiles: ["manual-backup"]
+    entrypoint: ["/usr/local/bin/backup.sh"]
+    command: []
     build: ./backup
-    restart: unless-stopped
+    restart: "no"
     env_file: .env
     environment:
       OCI_CLI_AUTH: instance_principal   # no API keys on this machine

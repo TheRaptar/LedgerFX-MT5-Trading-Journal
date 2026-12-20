@@ -83,7 +83,9 @@ export function authConfigFromEnv(env: Record<string, unknown>) {
     turnstileSiteKey: str('TURNSTILE_SITE_KEY'),
     oauth,
     resetEmail: resetEmailFromEnv(env),
-    emailOnlyRecovery: env.EMAIL_ONLY_RECOVERY_ENABLED === '1',
+    emailOnlyRecovery: env.EMAIL_ONLY_RECOVERY_ENABLED === '1' ||
+      (env.EMAIL_ONLY_RECOVERY_ENABLED === 'when-configured' &&
+        Boolean(httpsUrl(str('PUBLIC_APP_ORIGIN'), true) && resetEmailFromEnv(env))),
   };
 }
 

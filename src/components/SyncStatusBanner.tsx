@@ -26,7 +26,7 @@ function wakeNote(w: Props['wake']): string | null {
     case 'dispatched': return 'The sync worker was started. This usually takes a minute or two.';
     case 'throttled': return 'A sync worker was started a moment ago, so this account will be picked up by it.';
     default:
-      return 'The worker could not be started immediately. This account will sync at the next scheduled check, within the hour.';
+      return 'The worker could not be started immediately. Try Sync now again in a few minutes.';
   }
 }
 

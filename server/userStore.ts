@@ -12,17 +12,7 @@ import { classifyMt5Failure, describeSyncError, isSyncErrorCode, type SyncErrorC
 
 export const MASTER_CONSENT_VERSION = 'master-v1';
 export const MASTER_CONSENT_TEXT =
-  'I understand a Master password can place and close trades. CurrencyFied only reads history and never sends orders, but if this password leaks, someone could trade my account. I choose to store it encrypted so automatic sync works.';
-export const DEFAULT_SYNC_INTERVAL_MIN = 720;
-export const MIN_SYNC_INTERVAL_MIN = 360;
-
-/** Next fixed UTC slot (multiples of `minutes` since the epoch) strictly after `from`.
- *  Everyone with the same interval syncs in the same slot, so one Windows run serves all users. */
-export function nextSlot(from: Date, minutes: number): Date {
-  const step = Math.max(1, minutes) * 60_000;
-  return new Date((Math.floor(from.getTime() / step) + 1) * step);
-}
-
+  'I understand a Master password can place and close trades. CurrencyFied only reads history and never sends orders, but if this password leaks, someone could trade my account. I choose to store it encrypted for requested imports.';
 export interface UserCtx { storeName: string }
 
 /** Tells the registry which accounts are due. Set once at startup by the host (Node or Worker). */
@@ -321,7 +311,7 @@ export const userOps = {
     const has = db.prepare('SELECT 1 FROM mt5_credentials WHERE account_id = ?').get(accountId);
     if (!has) return null;
     const due = new Date().toISOString();
-    db.prepare('UPDATE mt5_accounts SET next_sync_due_utc = ? WHERE id = ?').run(due, accountId);
+    db.prepare("UPDATE mt5_accounts SET sync_state = 'syncing', next_sync_due_utc = ? WHERE id = ?").run(due, accountId);
     return due;
   },
 
@@ -380,6 +370,8 @@ export const userOps = {
     const row = db.prepare('SELECT * FROM mt5_credentials WHERE account_id = ?').get(accountId) as any;
     const acc = db.prepare('SELECT * FROM mt5_accounts WHERE id = ?').get(accountId) as any;
     if (!row || !acc) return null;
+    // Ignore old interval-based queue rows when another user requests an import.
+    if (!['verifying', 'syncing'].includes(acc.sync_state) || !acc.next_sync_due_utc) return null;
     if (row.expires_at && String(row.expires_at) < nowIso) {
       userOps.clearCredentials(db, ctx, accountId, 'One-time credentials expired unused.');
       return null;
@@ -414,7 +406,6 @@ export const userOps = {
     const cred = db.prepare('SELECT * FROM mt5_credentials WHERE account_id = ?').get(report.accountId) as any;
     if (!acc) return { queue: { action: 'remove' }, serverSuccess: null };
     const now = new Date();
-    const interval = Number(acc.sync_interval_minutes) || DEFAULT_SYNC_INTERVAL_MIN;
 
     if (report.ok) {
       const once = cred?.store_mode === 'once';
@@ -424,17 +415,17 @@ export const userOps = {
          last_attempt_utc = ?, next_sync_due_utc = ?, sync_notice = ? WHERE id = ?`,
       ).run(
         once ? 'idle' : 'connected', now.toISOString(),
-        once ? null : nextSlot(now, interval).toISOString(),
+        null,
         // Keep what this run imported so the account card can say "0 new deals" vs "12 new deals" instead of hiding it.
         (() => {
           const imported = typeof acc.sync_notice === 'string' && acc.sync_notice.startsWith('Collector sync:') ? ` Last import: ${acc.sync_notice.replace(/^Collector sync:\s*/, '')}` : '';
-          return once ? `Imported once. The password was deleted and will not be used again.${imported}` : `Connected. CurrencyFied syncs this account automatically.${imported}`;
+          return once ? `Imported once. The password was deleted and will not be used again.${imported}` : `Connected. Use Sync now to refresh this account.${imported}`;
         })(),
         report.accountId,
       );
       if (once) appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'One-time import finished; password deleted.');
       return {
-        queue: once ? { action: 'remove' } : { action: 'upsert', nextDueUtc: nextSlot(now, interval).toISOString() },
+        queue: { action: 'remove' },
         serverSuccess: { server: String(acc.broker_server), investor: cred?.password_type === 'investor' },
       };
     }
@@ -450,15 +441,12 @@ export const userOps = {
       db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(report.accountId);
       appendAuditLog(db, 'CREDENTIALS_DELETED', report.accountId, 'Password allowed trading but was not approved as a Master password; deleted.');
     }
-    const pause = info.needsUserAction;
-    // Retry on the hourly grid (not every 15 minutes) so failing accounts cannot burn the free runner minutes.
-    const backoffMin = Math.min(interval, 60 * 2 ** Math.min(failures - 1, 3));
-    const nextDue = pause ? null : nextSlot(new Date(now.getTime() + backoffMin * 60_000 - 60_000), 60).toISOString();
+    const nextDue = null;
     db.prepare(
       `UPDATE mt5_accounts SET sync_state = 'failed', sync_error_code = ?, sync_error_detail = ?, consecutive_failures = ?,
        last_attempt_utc = ?, next_sync_due_utc = ?, sync_notice = ? WHERE id = ?`,
     ).run(code, sanitizeDetail(report.detail), failures, now.toISOString(), nextDue, `${info.title}. ${info.cause}`, report.accountId);
-    return { queue: nextDue ? { action: 'upsert', nextDueUtc: nextDue } : { action: 'remove' }, serverSuccess: null };
+    return { queue: { action: 'remove' }, serverSuccess: null };
   },
 
   ingest(db: SyncDb, _ctx: UserCtx, accountId: string, body: unknown) {
@@ -485,7 +473,7 @@ export type UserOpName = keyof typeof userOps;
 
 /** Accounts of this user whose credentials exist (used to rebuild the registry queue). */
 export function listQueueEntries(db: SyncDb): Array<{ accountId: string; nextDueUtc: string }> {
-  return (db.prepare(`SELECT a.id AS id, COALESCE(a.next_sync_due_utc, ?) AS due FROM mt5_accounts a JOIN mt5_credentials c ON c.account_id = a.id`).all(new Date().toISOString()) as any[]).map(
+  return (db.prepare(`SELECT a.id AS id, a.next_sync_due_utc AS due FROM mt5_accounts a JOIN mt5_credentials c ON c.account_id = a.id WHERE a.next_sync_due_utc IS NOT NULL AND a.sync_state IN ('verifying','syncing')`).all() as any[]).map(
     (r) => ({ accountId: String(r.id), nextDueUtc: String(r.due) }),
   );
 }

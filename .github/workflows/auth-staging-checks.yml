@@ -1,5 +1,7 @@
 name: Review checks (no deployment)
 on:
+  push:
+    branches: [codex/mt5-native-validation]
   pull_request:
     branches: [main]
 permissions:

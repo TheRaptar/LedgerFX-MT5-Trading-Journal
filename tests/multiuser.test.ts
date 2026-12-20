@@ -265,7 +265,8 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.notEqual((await alice.call('GET', '/api/sync-pulse')).json.pulse, p1);
     assert.ok(!p1.includes('555111'));
     assert.equal((await alice.call('GET', '/api/bootstrap')).json.deals.length, 0); // Bob's trades never reach Alice
-    assert.equal(registryOps.queueCount(node.registry, new Date(Date.now() + 86400000 * 2).toISOString()).total >= 2, true);
+    assert.equal(node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(bobAcc), undefined);
+    assert.equal(b.accounts[0].nextSyncDueUtc, null);
     // needs-user-action errors pause retries until the user reconnects
     const due = node.registry.prepare('SELECT 1 FROM sync_queue WHERE account_id = ?').get(aliceAcc);
     assert.equal(due, undefined);
@@ -397,14 +398,8 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.ok(searchServers('fund').length >= 2);
   });
 
-  await test('sync schedule aligns to shared UTC slots so one runner pass serves every user', async () => {
-    const { nextSlot } = await import('../server/userStore.ts');
-    assert.equal(nextSlot(new Date('2026-11-30T05:17:00Z'), 720).toISOString(), '2026-11-30T12:00:00.000Z');
-    assert.equal(nextSlot(new Date('2026-11-30T12:00:00Z'), 720).toISOString(), '2026-12-01T00:00:00.000Z');
-    assert.equal(nextSlot(new Date('2026-11-30T05:17:00Z'), 1440).toISOString(), '2026-12-01T00:00:00.000Z');
-    assert.equal(nextSlot(new Date('2026-11-30T07:59:00Z'), 360).toISOString(), '2026-11-30T12:00:00.000Z');
-    assert.equal((await alice.call('PATCH', `/api/accounts/${aliceAcc}/sync-interval`, { minutes: 60 })).status, 400); // too frequent for the free runner
-    assert.equal((await alice.call('PATCH', `/api/accounts/${aliceAcc}/sync-interval`, { minutes: 360 })).status, 200);
+  await test('scheduled imports are retired', async () => {
+    assert.equal((await alice.call('PATCH', `/api/accounts/${aliceAcc}/sync-interval`, { minutes: 360 })).status, 410);
   });
 
   await test('operator backup: export a user, restore into a fresh store, user signs in and sync resumes', async () => {

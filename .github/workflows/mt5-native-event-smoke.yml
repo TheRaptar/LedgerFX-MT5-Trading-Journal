@@ -1,12 +1,17 @@
-# Isolated, credential-free native Windows validation. Not a sync service or deployment.
+# Manual, short-lived validation only. No ingestion or artifact upload.
 name: MT5 native event integration smoke
 on:
-  push:
-    branches: [codex/mt5-native-validation]
+  workflow_dispatch:
+    inputs:
+      investor_demo:
+        description: "Validate the dedicated demo investor login and EA startup"
+        type: boolean
+        default: true
 permissions:
   contents: read
 jobs:
   native-smoke:
+    if: github.ref == 'refs/heads/main'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -54,7 +59,16 @@ jobs:
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
           python mt5-collector/tests/test_event_sync.py
           if ($LASTEXITCODE -ne 0) { throw 'Native event notification test failed.' }
+      - name: Verify demo investor login and EA startup
+        if: inputs.investor_demo
+        shell: pwsh
+        env:
+          DEMO_LOGIN: ${{ secrets.MT5_DEMO_LOGIN }}
+          DEMO_SERVER: ${{ secrets.MT5_DEMO_SERVER }}
+          DEMO_INVESTOR: ${{ secrets.MT5_DEMO_INVESTOR_PASSWORD }}
+        run: python -u mt5-collector/tests/native_investor.py
       - name: Verify terminal Python IPC without broker login
+        if: ${{ !inputs.investor_demo }}
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'

@@ -592,11 +592,7 @@ export function registerRoutes(app: AppLike): void {
   });
 
   app.patch('/api/accounts/:id/sync-interval', requireAuth, (req: Request, res: Response) => {
-    const db = getDb();
-    const minutes = Math.round(Number(req.body?.minutes));
-    if (!Number.isFinite(minutes) || minutes < 360 || minutes > 1440) { res.status(400).json({ error: 'Choose between every 6 hours and once a day.' }); return; }
-    db.prepare('UPDATE mt5_accounts SET sync_interval_minutes = ? WHERE id = ?').run(minutes, req.params.id);
-    res.json(loadBootstrapPayload(db));
+    res.status(410).json({ error: 'Scheduled imports are disabled. Use Sync now.' });
   });
 
   // Update MT5 account friendly name or re-validate encrypted credentials
@@ -751,7 +747,7 @@ export function registerRoutes(app: AppLike): void {
           importedDealsCount: 0,
           message: due
             ? 'Sync requested. The CurrencyFied worker will fetch new history shortly; this page updates by itself.'
-            : 'This account has no stored login. Reconnect it to resume automatic sync.',
+            : 'This account has no stored login. Reconnect to import again.',
         });
         return;
       }
