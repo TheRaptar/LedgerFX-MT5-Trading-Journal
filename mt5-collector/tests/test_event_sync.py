@@ -1,6 +1,8 @@
 """Synthetic event-sync tests. No terminal, filesystem observer or broker required."""
 import io
 import sys
+import tempfile
+import time
 import unittest
 from dataclasses import replace
 from pathlib import Path
@@ -12,6 +14,32 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from collect_mt5 import build_arg_parser, main
 from collector.config import CollectorConfig
 from collector.event_sync import collect_on_signals, is_marker_event, SIGNAL_NAME, DEBOUNCE_SECONDS
+
+
+class NativeMarkerTest(unittest.TestCase):
+    @unittest.skipUnless(sys.platform == "win32", "Requires Windows directory notifications")
+    def test_marker_written_during_catchup_wakes_native_observer(self):
+        from collector.event_sync import watch_trade_events
+
+        config = CollectorConfig(push_url="https://test.invalid/api/ingest/test",
+                                 confirm_investor_session=True, no_csv=True)
+        with tempfile.TemporaryDirectory() as directory:
+            marker = Path(directory) / SIGNAL_NAME
+            marker.write_bytes(bytes(8))
+            calls = []
+            deadline = time.monotonic() + 15
+
+            def synthetic_import(config, **kwargs):
+                calls.append(marker.read_bytes())
+                if len(calls) == 1:
+                    marker.write_bytes((1).to_bytes(8, "little"))
+                    return 0
+                return 2  # End the watcher after the first real notification.
+
+            code = watch_trade_events(config, marker, run=synthetic_import, out=io.StringIO(),
+                                      health_check=lambda: time.monotonic() < deadline)
+            self.assertEqual(code, 2)
+            self.assertEqual(calls, [bytes(8), (1).to_bytes(8, "little")])
 
 
 class FakeWake:

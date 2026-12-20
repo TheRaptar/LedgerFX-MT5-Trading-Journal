@@ -169,7 +169,7 @@ class ReadOnlyMT5Client:
     def __exit__(self, _exc_type: Any, _exc: Any, _tb: Any) -> None:
         self.disconnect()
 
-    def get_account_snapshot(self) -> AccountSnapshot:
+    def get_account_snapshot(self, *, require_trade_flag: bool = False) -> AccountSnapshot:
         """Read current account and terminal status (read-only)."""
         mt5 = self._load_backend()
         t_info = mt5.terminal_info()
@@ -214,7 +214,8 @@ class ReadOnlyMT5Client:
             margin=float(getattr(acc, "margin", 0.0) or 0.0),
             margin_free=float(getattr(acc, "margin_free", 0.0) or 0.0),
             margin_level=float(getattr(acc, "margin_level", 0.0) or 0.0),
-            trade_allowed=bool(getattr(acc, "trade_allowed", False)),
+            trade_allowed=(getattr(acc, "trade_allowed", None) is not False
+                           if require_trade_flag else bool(getattr(acc, "trade_allowed", False))),
             terminal_trade_allowed=bool(getattr(t_info, "trade_allowed", False)),
             connected=is_connected,
             captured_at_utc=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

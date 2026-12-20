@@ -46,18 +46,38 @@ jobs:
             throw 'MetaEditor did not produce the compiled EA.'
           }
           Write-Host 'Existing CurrencyFied event EA compiled on native Windows.'
-      - name: Verify terminal Python IPC without broker login
+      - name: Verify native file notifications without a broker
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           python -m pip install --disable-pip-version-check -r mt5-collector/requirements-events.txt
           if ($LASTEXITCODE -ne 0) { throw 'Dependency installation failed.' }
+          python mt5-collector/tests/test_event_sync.py
+          if ($LASTEXITCODE -ne 0) { throw 'Native event notification test failed.' }
+      - name: Verify terminal Python IPC without broker login
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          # Match the supervisor's writable, explicitly started portable terminal.
+          $portable = Join-Path $env:RUNNER_TEMP 'CFPortable'
+          Copy-Item 'C:\Program Files\MetaTrader 5' $portable -Recurse
+          $terminal = Join-Path $portable 'terminal64.exe'
+          $process = Start-Process -FilePath $terminal -ArgumentList '/portable' -PassThru
+          $env:CF_SMOKE_TERMINAL = $terminal
+          try {
+            $idle = $process.WaitForInputIdle(30000)
+            Write-Host "Terminal input idle: $idle"
+          } catch {
+            Write-Host 'Terminal input readiness unavailable.'
+          }
+          if ($process.HasExited) { throw "Terminal exited before IPC ($($process.ExitCode))." }
           @'
+          import os
           import sys
           import MetaTrader5 as mt5
-          path = r"C:\Program Files\MetaTrader 5\terminal64.exe"
+          path = os.environ["CF_SMOKE_TERMINAL"]
           try:
-              if not mt5.initialize(path, timeout=30000, portable=True):
+              if not mt5.initialize(path, timeout=120000, portable=True):
                   print("Native IPC unavailable, error code:", mt5.last_error()[0])
                   sys.exit(1)
               print("Native MT5 IPC version:", mt5.version())
@@ -67,7 +87,12 @@ jobs:
           finally:
               mt5.shutdown()
           '@ | python -
-          if ($LASTEXITCODE -ne 0) { throw 'Native terminal IPC smoke failed.' }
+          if ($LASTEXITCODE -ne 0) {
+            $process.Refresh()
+            Write-Host "Terminal exited: $($process.HasExited)"
+            if (!$process.HasExited) { Write-Host "Terminal responsive: $($process.Responding)" }
+            throw 'Native terminal IPC smoke failed.'
+          }
       - name: Clean up the disposable native terminal
         if: always()
         shell: pwsh

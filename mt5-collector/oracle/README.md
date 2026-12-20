@@ -16,6 +16,24 @@ bash mt5_host_probe.sh
 
 The full report includes process and container names. For a minimal report, run `bash mt5_host_probe.sh --summary` instead: this skips process/container names and external connectivity checks. Share only architecture, CPU sample, memory/swap, disk capacity and verdict. No passwords or tokens.
 
+## Validation status on 20 December 2026
+
+The Oracle x86 Micro ran Wine 11 after a prefix repair. The disposable
+win64 prefix had a populated System32 and an empty SysWOW64. A normal
+command failed with c0000135. Resetting the disposable prefix's
+`.update-timestamp` to 0 and letting Wine refresh under Xvfb with optional
+Mono and Gecko prompts disabled populated SysWOW64. Both `cmd /c ver`
+and a registry query passed after restarting Wine. The official MT5
+installer then displayed a debugger warning, as on Wine 9. No terminal
+was installed in that test prefix. Keep the live supervisor disabled.
+
+[Native Windows run 50654145793](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50654145793)
+compiled the EA cleanly. Python initialization timed out with -10005.
+The revised validation workflow tests native file delivery using a synthetic
+marker, then starts a writable portable terminal before attaching Python.
+The marker test passed on Windows with watchdog 6.0.0. The revised IPC step still needs a native run. Neither proves delivery from a
+real investor session. Keep scheduled sync and backups active.
+
 ## One-terminal pilot (not yet validated on Oracle)
 
 The Ubuntu image size is not the VM's free disk space. Use the `Disk` and

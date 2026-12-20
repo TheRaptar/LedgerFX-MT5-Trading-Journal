@@ -241,7 +241,15 @@ def run_collection(
 
     try:
         with ReadOnlyMT5Client(terminal_path=config.terminal_path, backend=backend) as client:
-            snapshot = client.get_account_snapshot()
+            snapshot = client.get_account_snapshot(require_trade_flag=config.expected_account is not None)
+
+            def matches_lease(account):
+                login, server = config.expected_account
+                return (account.login == login and account.server.casefold() == server.casefold()
+                        and account.connected and not account.trade_allowed)
+
+            if config.expected_account and not matches_lease(snapshot):
+                return 2
 
             confirmed, confirmation_method = verify_operator_confirmation(
                 snapshot=snapshot,
@@ -281,6 +289,9 @@ def run_collection(
                 deal_rows, balance_rows, push_warnings = build_deal_rows(
                     raw_deals, list(raw_orders) + list(extra_orders)
                 )
+                # Discard the batch if the terminal changed accounts during history reads.
+                if config.expected_account and not matches_lease(client.get_account_snapshot(require_trade_flag=True)):
+                    return 2
                 push_summary = push_in_chunks(
                     push_url,
                     push_token,

@@ -12,6 +12,7 @@ import json
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from datetime import datetime, timezone
 from pathlib import Path
 from types import SimpleNamespace
@@ -39,6 +40,45 @@ from collector.state import (  # noqa: E402
     load_checkpoint,
     save_checkpoint_with_backup,
 )
+
+
+class LiveLeaseTests(unittest.TestCase):
+    def test_reject_switched_account_before_history_or_push(self):
+        for switch in ("before", "during", "server", "trading", "unknown", "stable"):
+            with self.subTest(switch=switch), tempfile.TemporaryDirectory() as tmp:
+                backend = FakeMT5Backend()
+                config = CollectorConfig(
+                    state_dir=Path(tmp), confirm_investor_session=True, no_csv=True,
+                    expected_account=("99001234", "syntheticbroker-demo01"),
+                    push_url="https://example.com/api/worker/live/ingest/u_first/acc_1",
+                )
+                if switch == "before":
+                    backend.account_login = 12345
+
+                def positions():
+                    if switch == "server":
+                        backend.server = "Other"
+                    elif switch == "trading":
+                        backend.trade_allowed = True
+                    elif switch == "unknown":
+                        backend.trade_allowed = None
+                    elif switch == "during":
+                        backend.account_login = 12345
+                    return ()
+
+                backend.positions_get = positions
+                with patch.object(collect_mt5, "read_ingest_token", return_value="x"*43), \
+                     patch.object(collect_mt5, "push_in_chunks", return_value=unittest.mock.MagicMock()) as push, \
+                     patch.dict("os.environ", {"LEDGERFX_CANDLES": "0"}):
+                    result = collect_mt5.run_collection(config, backend=backend, output_stream=io.StringIO())
+                if switch == "stable":
+                    push.assert_called_once()
+                    self.assertEqual(result, 0)
+                    continue
+                self.assertEqual(result, 2)
+                self.assertEqual(backend.history_calls == 0, switch == "before")
+                push.assert_not_called()
+                self.assertFalse(list(Path(tmp).rglob("*.json")))
 
 
 class FakeMT5Backend:

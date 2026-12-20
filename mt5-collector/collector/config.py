@@ -74,6 +74,8 @@ class CollectorConfig:
     # "allow_trading_session": for prop firms / brokers that give no Investor password. The collector
     # still contains no order-sending code, but the credential in the terminal CAN trade: opt-in only.
     session_policy: str = "investor_only"
+    # Live leases bind the actual collection connection to one login and broker.
+    expected_account: Optional[tuple[str, str]] = None
 
     def validate(self) -> None:
         if self.session_policy not in SESSION_POLICIES:

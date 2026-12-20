@@ -108,6 +108,7 @@ def main() -> int:
                              state_dir=runtime / "state", output_dir=runtime / "exports",
                              lookback_days=lookback_days_for(job.get("since")),
                              confirm_investor_session=True, session_policy="investor_only",
+                             expected_account=(str(job["login"]), job["server"]),
                              no_csv=True, push_url=job["pushUrl"], token_env="CF_LIVE_SESSION_TOKEN")
     with open(os.devnull, "w") as out:
         return watch_trade_events(config, marker, run=collect, out=out, health_check=health)
