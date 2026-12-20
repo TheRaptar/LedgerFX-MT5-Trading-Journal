@@ -445,32 +445,6 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(claim2.json.jobs.find((j: any) => j.storeName === daveEntry.storeName)?.password, 'dave-investor-pw');
   });
 
-  await test('the original single-owner journal can be claimed once, with its data kept and collector URLs still working', async () => {
-    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lfx-legacy-'));
-    const legacyFile = path.join(dir, 'ledgerfx.sqlite');
-    const ldb = openDatabase(legacyFile);
-    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_password_hash', ?)").run(hashPassword('old-vault-pass'));
-    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('marker', 'kept')").run();
-    (ldb as unknown as { close(): void }).close();
-    const lnode = createNodeHost({ dataDir: dir, legacyFile });
-    const gw = createGateway(lnode.host, configFromEnv());
-    const req = (body: unknown) => ({ method: 'POST', path: '/api/auth/register', headers: { 'x-ledgerfx-csrf': '1' }, body: { ...policies, ...body as object }, ip: '1.1.1.1', secure: true });
-    const wrong = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'nope' }));
-    assert.equal(wrong!.status, 401);
-    const right = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'old-vault-pass' }));
-    assert.equal(right!.status, 201, JSON.stringify(right!.body));
-    assert.equal((right!.body as any).claimedExistingJournal, true);
-    const store = lnode.openStore('primary');
-    assert.equal((store.prepare("SELECT value FROM app_meta WHERE key = 'marker'").get() as any).value, 'kept');
-    assert.equal(store.prepare("SELECT 1 FROM app_meta WHERE key = 'owner_password_hash'").get(), undefined);
-    const again = await gw.handle(req({ email: 'other@x.io', password: PW, displayName: 'O2', vaultPassword: 'old-vault-pass' }));
-    assert.equal(again!.status, 400);
-    const route = gw.route({ method: 'POST', path: '/api/ingest/acc_123', headers: { authorization: 'Bearer tok' }, body: {}, secure: true });
-    assert.ok('storeName' in route && route.storeName === 'primary' && route.path === '/api/ingest/acc_123');
-    lnode.close();
-    fs.rmSync(dir, { recursive: true, force: true });
-  });
-
   await test('live fleet: two tenants, scoped leases, cap, real tenant ingest, revocation and scheduled fallback', async () => {
     const c1 = new Client('live1'), c2 = new Client('live2'), c3 = new Client('live3');
     const accounts: string[] = [];
@@ -519,6 +493,32 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     const scheduled = (await owner.call('POST',`/api/accounts/${a.accountId}/sync-now`));
     assert.equal(scheduled.status,200);
     assert.equal((await owner.call('GET','/api/bootstrap')).json.accounts[0].liveSyncRequested,false);
+  });
+
+  await test('the original single-owner journal can be claimed once, with its data kept and collector URLs still working', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'lfx-legacy-'));
+    const legacyFile = path.join(dir, 'ledgerfx.sqlite');
+    const ldb = openDatabase(legacyFile);
+    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('owner_password_hash', ?)").run(hashPassword('old-vault-pass'));
+    ldb.prepare("INSERT OR REPLACE INTO app_meta (key, value) VALUES ('marker', 'kept')").run();
+    (ldb as unknown as { close(): void }).close();
+    const lnode = createNodeHost({ dataDir: dir, legacyFile });
+    const gw = createGateway(lnode.host, configFromEnv());
+    const req = (body: unknown) => ({ method: 'POST', path: '/api/auth/register', headers: { 'x-ledgerfx-csrf': '1' }, body: { ...policies, ...body as object }, ip: '1.1.1.1', secure: true });
+    const wrong = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'nope' }));
+    assert.equal(wrong!.status, 401);
+    const right = await gw.handle(req({ email: 'owner@x.io', password: PW, displayName: 'Owner', vaultPassword: 'old-vault-pass' }));
+    assert.equal(right!.status, 201, JSON.stringify(right!.body));
+    assert.equal((right!.body as any).claimedExistingJournal, true);
+    const store = lnode.openStore('primary');
+    assert.equal((store.prepare("SELECT value FROM app_meta WHERE key = 'marker'").get() as any).value, 'kept');
+    assert.equal(store.prepare("SELECT 1 FROM app_meta WHERE key = 'owner_password_hash'").get(), undefined);
+    const again = await gw.handle(req({ email: 'other@x.io', password: PW, displayName: 'O2', vaultPassword: 'old-vault-pass' }));
+    assert.equal(again!.status, 400);
+    const route = gw.route({ method: 'POST', path: '/api/ingest/acc_123', headers: { authorization: 'Bearer tok' }, body: {}, secure: true });
+    assert.ok('storeName' in route && route.storeName === 'primary' && route.path === '/api/ingest/acc_123');
+    lnode.close();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
   server.close();

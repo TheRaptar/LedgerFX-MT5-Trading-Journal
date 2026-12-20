@@ -53,7 +53,6 @@ def main() -> int:
         return 2
     os.environ["MT5_PORTABLE"] = "1"
     os.environ["LEDGERFX_CANDLES"] = "0"  # the independent scheduled worker handles large candle imports
-    os.environ["CF_LIVE_SESSION_TOKEN"] = job.pop("sessionToken")
     import MetaTrader5 as mt5
 
     # Start the EA on startup, then authorize using the official Python bridge.
@@ -61,6 +60,7 @@ def main() -> int:
     subprocess.Popen([str(terminal), "/portable", f"/config:{startup}"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     time.sleep(8)
+    os.environ["CF_LIVE_SESSION_TOKEN"] = job.pop("sessionToken")
     password = job.pop("password")
     try:
         if not mt5.initialize(path=str(terminal), portable=True, login=int(job["login"]),
