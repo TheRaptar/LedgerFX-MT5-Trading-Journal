@@ -42,18 +42,34 @@ def inspect_windows(pid):
 
 
 def journal_status(root):
-    logs = sorted((root / "logs").glob("*.log"))
+    logs = sorted((root / "logs").glob("[0-9]*.log"))
     print("Portable terminal journals:", len(logs))
     if logs:
-        body = logs[-1].read_bytes()[-65536:].decode("utf-16-le", errors="ignore").lower()
+        data = logs[-1].read_bytes()[-65536:]
+        body = data.decode("utf-16-le" if b"\x00" in data else "utf-8", errors="ignore").lower()
         print("Terminal journal flags:", {word: word in body for word in (
             "started", "python", "ipc", "authorization", "failed", "debugger", "update", "shutdown"
         )})
 
 
+def default_probe():
+    # Control for portable-mode failure. Use the untouched installer directory.
+    terminal = Path(os.environ["ProgramFiles"]) / "MetaTrader 5" / "terminal64.exe"
+    try:
+        if not mt5.initialize(str(terminal), timeout=30000, portable=False):
+            print("Default terminal IPC failed:", mt5.last_error()[0])
+            return 1
+        print("Default terminal IPC version:", mt5.version())
+        return 0 if mt5.version() else 1
+    finally:
+        mt5.shutdown()
+
+
 def main():
     if os.environ.get("GITHUB_ACTIONS") != "true":
         raise SystemExit("Only run on the disposable validation runner.")
+    if sys.argv[1:] == ["--default"]:
+        return default_probe()
     terminal = Path(os.environ["RUNNER_TEMP"]) / "CFPortable" / "terminal64.exe"
     pid = int(os.environ["CF_SMOKE_PID"])
     time.sleep(8)
@@ -67,6 +83,8 @@ def main():
             print("IPC initialize failed:", error[0], "elapsed seconds:", round(time.monotonic() - started))
             inspect_windows(pid)
             journal_status(terminal.parent)
+            # A version response alone never authorizes collection.
+            print("Terminal version available after failed initialize:", bool(mt5.version()))
             return 1
         version = mt5.version()
         info = mt5.terminal_info()

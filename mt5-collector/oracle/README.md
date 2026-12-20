@@ -31,8 +31,14 @@ was installed in that test prefix. Keep the live supervisor disabled.
 compiled the EA cleanly. Python initialization timed out with -10005.
 The revised validation workflow tests native file delivery using a synthetic
 marker, then starts a writable portable terminal before attaching Python.
-The marker test passed on Windows with watchdog 6.0.0. The revised IPC step still needs a native run. Neither proves delivery from a
-real investor session. Keep scheduled sync and backups active.
+[Run 50659680544](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50659680544)
+timed out even with a 120-second timeout and a responsive portable terminal.
+[Run 50660057476](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50660057476)
+passed the two-directory native marker isolation test. Closing the first-run
+account wizard did not resolve -10005. With no previous account on these
+runners, these results cannot establish whether an assigned investor login
+would work. Keep scheduled sync and backups active. Never use production
+credentials in this diagnostic.
 
 ## One-terminal pilot (not yet validated on Oracle)
 

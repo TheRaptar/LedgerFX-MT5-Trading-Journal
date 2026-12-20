@@ -76,7 +76,13 @@ jobs:
             $process.Refresh()
             Write-Host "Terminal exited: $($process.HasExited)"
             if (!$process.HasExited) { Write-Host "Terminal responsive: $($process.Responding)" }
-            throw 'Native terminal IPC smoke failed.'
+            if (!$process.HasExited) {
+              Stop-Process -InputObject $process -Force
+              $process.WaitForExit(10000) | Out-Null
+            }
+            python -u mt5-collector/tests/native_ipc_smoke.py --default
+            if ($LASTEXITCODE -ne 0) { throw 'Both portable and default IPC probes failed.' }
+            throw 'Only default IPC worked. Portable session validation failed.'
           }
       - name: Clean up the disposable native terminal
         if: always()
