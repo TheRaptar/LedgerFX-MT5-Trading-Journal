@@ -83,7 +83,8 @@ def memory_available_mb():
 def wine_env(prefix: Path, display: str):
     # Explicit allowlist; NEVER inherit the supervisor's API credentials.
     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "LC_ALL", "XAUTHORITY") if k in os.environ}
-    env.update(WINEPREFIX=str(prefix), WINEDEBUG="-all", DISPLAY=display)
+    env.update(WINEPREFIX=str(prefix), WINEDEBUG="-all", DISPLAY=display,
+               HOME=str(prefix), WINEDLLOVERRIDES="mscoree,mshtml=")
     return env
 
 
@@ -154,7 +155,7 @@ def launch(api, root, template, display, job, claim_started):
         process = subprocess.Popen(["wine", r"C:\CurrencyFied\Python\python.exe",
                                     r"C:\CurrencyFied\runner\live_session.py"],
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   env=wine_env(path, display), start_new_session=True)
+                                   env=wine_env(path, display), cwd=path / "drive_c", start_new_session=True)
         try:
             process.stdin.write((json.dumps(payload) + "\n").encode())
             process.stdin.close()

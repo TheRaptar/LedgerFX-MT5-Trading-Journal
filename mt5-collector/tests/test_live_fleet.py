@@ -35,9 +35,12 @@ class FakeProcess:
 class LiveFleetTests(unittest.TestCase):
     def test_account_validation(self):
         account = SimpleNamespace(login=12345, server="Broker-Demo", trade_allowed=False)
-        terminal = SimpleNamespace(connected=True)
+        terminal = SimpleNamespace(connected=True, data_path=str(child.PORTABLE_DIR))
         mt5 = SimpleNamespace(account_info=lambda: account, terminal_info=lambda: terminal)
         self.assertTrue(child.read_only_account(mt5, job()))
+        terminal.data_path = "other-terminal"
+        self.assertFalse(child.read_only_account(mt5, job()))
+        terminal.data_path = str(child.PORTABLE_DIR)
         self.assertFalse(child.read_only_account(mt5, job(login="99999")))
         account.trade_allowed = True
         self.assertFalse(child.read_only_account(mt5, job()))
@@ -75,6 +78,8 @@ class LiveFleetTests(unittest.TestCase):
                 self.assertEqual(s.path.stat().st_mode & 0o777,0o700)
                 self.assertFalse((s.path/"dosdevices/z:").is_symlink())
                 self.assertEqual(s.process.env["WINEPREFIX"],str(s.path))
+                self.assertEqual(s.process.env["HOME"],str(s.path))
+                self.assertEqual(s.process.env["WINEDLLOVERRIDES"],"mscoree,mshtml=")
                 self.assertNotIn("WORKER_TOKEN",s.process.env)
                 self.assertNotIn("CF_LIVE_HOST_TOKEN_FILE",s.process.env)
                 self.assertNotIn("investor-secret"," ".join(s.process.argv))

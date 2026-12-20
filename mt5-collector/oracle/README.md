@@ -16,7 +16,18 @@ bash mt5_host_probe.sh
 
 The full report includes process and container names. For a minimal report, run `bash mt5_host_probe.sh --summary` instead: this skips process/container names and external connectivity checks. Share only architecture, CPU sample, memory/swap, disk capacity and verdict. No passwords or tokens.
 
-## Validation status on 20 December 2026
+## Oracle pilot update
+
+Wine Staging 11.22 (Noble, amd64 and i386) in a separate directory with
+a refreshed Windows 11 prefix and WINEDLLOVERRIDES=mscoree,mshtml=
+started terminal build 6416 on the Micro. MetaEditor compiled the event
+EA cleanly. Embedded Windows Python 3.12 received a synthetic file change
+through WindowsApiObserver in a disposable clone without a Z: mapping.
+Signed-out initialization still returned -10005. Keep the template
+unvalidated pending a successful demo investor check and end-to-end ingest.
+The host has 952 MiB RAM. Keep capacity at one for testing.
+
+## Earlier validation on 20 December 2026
 
 The Oracle x86 Micro ran Wine 11 after a prefix repair. The disposable
 win64 prefix had a populated System32 and an empty SysWOW64. A normal
@@ -172,7 +183,7 @@ until a live slot opens. Candle imports stay with scheduled sync.
 - Verify single demo-account startup, native notifications under Wine, account
   identity and disabled trading flag. The host will not report live on a fresh
   session before accepted ingest. If the broker's chart/profile won't start
-  the EA, stay on scheduled sync; repair the template and re-test.
+  the EA, use manual sync; repair the template and re-test.
 - Test offline/restart recovery; verify replay is duplicate-safe and there is
   no history polling when idle. Measure end-to-end latency from naturally
   occurring demo events; do not place orders for testing.
@@ -185,7 +196,7 @@ until a live slot opens. Candle imports stay with scheduled sync.
   Always Free capacity, quotas and uptime are not unlimited; monitor usage.
 - Do not activate the public production flag until the operator approves
   actual measured capacity, privacy/credential isolation, and reliability.
-  Rollback: stop the supervisor and remove the enable flag; scheduled jobs
-  are unchanged. Pending live leases expire after three minutes and old
+  Rollback: stop the supervisor and remove the enable flag; leave scheduled sync
+  disabled. Pending live leases expire after three minutes and old
   capability tokens are revoked on disable, disconnect, credential replacement,
   or expiry.

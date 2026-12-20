@@ -19,11 +19,16 @@ from collector.event_sync import SIGNAL_NAME, watch_trade_events
 from ledgerfx_worker import lookback_days_for
 
 
+PORTABLE_DIR = Path(r"C:\CurrencyFied\MT5")
+
+
 def read_only_account(mt5, job: dict) -> bool:
     acc = mt5.account_info()
     terminal = mt5.terminal_info()
     return (acc is not None and terminal is not None
             and terminal.connected is True
+            and bool(getattr(terminal, "data_path", None))
+            and Path(terminal.data_path).resolve() == PORTABLE_DIR.resolve()
             and str(acc.login) == str(job["login"])
             and str(acc.server).casefold() == job["server"].casefold()
             and acc.trade_allowed is False)
@@ -31,7 +36,7 @@ def read_only_account(mt5, job: dict) -> bool:
 
 def main() -> int:
     job = json.loads(sys.stdin.readline())
-    terminal = Path(r"C:\CurrencyFied\MT5\terminal64.exe")
+    terminal = PORTABLE_DIR / "terminal64.exe"
     runtime = Path(r"C:\CurrencyFied\runtime")
     runtime.mkdir(exist_ok=True)
     marker = terminal.parent / "MQL5" / "Files" / SIGNAL_NAME
@@ -52,14 +57,14 @@ def main() -> int:
     if url.scheme != "https" or not url.hostname or url.username or url.password:
         return 2
     os.environ["MT5_PORTABLE"] = "1"
-    os.environ["LEDGERFX_CANDLES"] = "0"  # the independent scheduled worker handles large candle imports
+    os.environ["LEDGERFX_CANDLES"] = "0"  # keep event-driven uploads small
     import MetaTrader5 as mt5
 
     # Start the EA on startup, then authorize using the official Python bridge.
     # Verify the fresh marker and exact investor account before any ingest.
     subprocess.Popen([str(terminal), "/portable", f"/config:{startup}"],
                      stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(8)
+    time.sleep(18)
     os.environ["CF_LIVE_SESSION_TOKEN"] = job.pop("sessionToken")
     password = job.pop("password")
     try:
@@ -95,7 +100,7 @@ def main() -> int:
     deadline = time.monotonic() + 60
     while not marker.is_file() and time.monotonic() < deadline:
         time.sleep(0.5)
-    if not marker.is_file() or not health(force=True):
+    if not marker.is_file() or marker.stat().st_size != 8 or not health(force=True):
         return 2
 
     def collect(config, **kwargs):
