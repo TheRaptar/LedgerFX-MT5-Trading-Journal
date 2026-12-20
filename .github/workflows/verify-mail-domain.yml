@@ -3,32 +3,31 @@ on:
   push:
     branches: [codex/currencyfied-mail-setup]
     paths: ['.github/workflows/verify-mail-domain.yml']
-permissions: {}
+permissions: { contents: read }
 jobs:
   domain:
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: 24bb3588c8649255ec69f0701a60bbf7c9739e71
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
       - name: Test the verified sender with the Resend simulator
         env:
           RESEND: ${{ secrets.RESEND_API_KEY }}
           SENDER: ${{ secrets.RESET_EMAIL_FROM }}
         run: |
-          node --input-type=module <<'NODE'
+          node --experimental-strip-types --input-type=module <<'NODE'
           try {
-          const sender=process.env.SENDER?.trim()
-          if (!/^[^@\s]+@mail\.currencyfied\.com$/i.test(sender)) throw Error('Unexpected sender domain')
-          const res=await fetch('https://api.resend.com/emails',{method:'POST',redirect:'error',signal:AbortSignal.timeout(10000),
-          headers:{Authorization:'Bearer '+process.env.RESEND.trim(),'User-Agent':'CurrencyFied-EmailCheck/1.0','Content-Type':'application/json'},
-          body:JSON.stringify({from:'CurrencyFied <'+sender+'>',to:['delivered@resend.dev'],subject:'CurrencyFied sender validation',text:'Email delivery simulation. No account data or credentials.'})})
-          console.log('Simulator status',res.status)
-          if(!res.ok){
-           const data=await res.json().catch(()=>({}))
-           if(/domain.*(not verified|verify|unverified)/i.test(data.message||'')) throw Error('Sender domain not verified')
-           if(/restrict|scope|authorized/i.test(data.message||'')) throw Error('Check sending key permissions')
-           throw Error('Resend rejected the simulation')
-          }
-          console.log('Resend accepted simulated delivery')
+          const { resetEmailFromEnv, sendResetEmail } = await import('./server/resetEmail.ts')
+          const config=resetEmailFromEnv({EMAIL_RECOVERY_ENABLED:'1',RESEND_API_KEY:process.env.RESEND, RESET_EMAIL_FROM:process.env.SENDER})
+          if(!config || !config.from.endsWith('@mail.currencyfied.com')) throw Error('Check sender configuration')
+          await sendResetEmail(config,'delivered@resend.dev','https://currencyfied.com/#reset=invalid-simulation-only')
+          console.log('Deployed reset mailer accepted by Resend simulator')
           } catch(e) {
             console.error(/^[a-zA-Z0-9 .:]+$/.test(e.message) ? e.message : 'Configuration failed')
             process.exitCode=1
