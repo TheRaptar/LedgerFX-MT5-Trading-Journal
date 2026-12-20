@@ -111,7 +111,7 @@ def collect_on_signals(
         return 0
 
 
-def watch_trade_events(config: CollectorConfig, signal_path: Path, *, run: Callable[..., int], out=None) -> int:
+def watch_trade_events(config: CollectorConfig, signal_path: Path, *, run: Callable[..., int], out=None, health_check: Callable[[], bool] = lambda: True) -> int:
     """Use Windows native directory notifications (Wine support must be tested)."""
     out = out or sys.stdout
     observer = None
@@ -139,7 +139,7 @@ def watch_trade_events(config: CollectorConfig, signal_path: Path, *, run: Calla
         print("CurrencyFied event sync: waiting for MT5 transaction notifications after initial catch-up.", file=out)
 
         def alive():
-            return observer.is_alive() and bool(observer.emitters) and all(e.is_alive() for e in observer.emitters)
+            return observer.is_alive() and bool(observer.emitters) and all(e.is_alive() for e in observer.emitters) and health_check()
 
         return collect_on_signals(config, wake, alive, run=run, out=out)
     except (ImportError, OSError, ValueError, RuntimeError) as exc:
@@ -152,3 +152,4 @@ def watch_trade_events(config: CollectorConfig, signal_path: Path, *, run: Calla
         if observer is not None and observer.is_alive():
             observer.stop()
             observer.join(timeout=5)
+

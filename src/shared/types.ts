@@ -35,6 +35,10 @@ export interface MT5Account {
   /** 'once' = the password is deleted after the first import. */
   credentialMode?: 'stored' | 'once' | null;
   masterConsentAt?: string | null;
+  liveSyncAvailable?: boolean;
+  liveSyncRequested?: boolean;
+  liveSyncState?: 'off' | 'waiting' | 'starting' | 'active';
+  liveSyncLastImportUtc?: string | null;
   syncIntervalMinutes?: number;
   lastAttemptUtc?: string | null;
   nextSyncDueUtc?: string | null;
@@ -355,3 +359,4 @@ export const DEFAULT_SETTINGS: UserSettings = {
   },
   onboardingCompleted: false,
 };
+

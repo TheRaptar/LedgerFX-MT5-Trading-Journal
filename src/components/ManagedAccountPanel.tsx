@@ -56,6 +56,27 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
 
   return (
     <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-slate-50/80 dark:bg-slate-950/50 p-4 space-y-3 text-xs" data-testid="managed-panel">
+      {hasCreds && account.passwordType === 'investor' && account.credentialMode === 'stored' &&
+        (account.liveSyncAvailable || account.liveSyncRequested) && (
+        <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
+          <div className="flex justify-between items-center gap-3">
+            <div>
+              <div className="font-semibold">Near-real-time sync</div>
+              <div className="text-slate-500 dark:text-slate-400">
+                {account.liveSyncState === 'active' ? 'Live session connected' :
+                  account.liveSyncState === 'starting' ? 'Connecting to MT5' :
+                  account.liveSyncRequested ? 'Waiting for server capacity or reconnect' : 'Off · scheduled sync continues'}
+              </div>
+            </div>
+            <button type="button" disabled={busy !== null} className="px-3 py-1.5 rounded-md border border-slate-300 dark:border-slate-700 font-medium"
+              onClick={() => run('live', () => api.setLiveSync(account.id, !account.liveSyncRequested))}>
+              {account.liveSyncRequested ? 'Turn off' : 'Enable'}
+            </button>
+          </div>
+          <p className="text-slate-500 dark:text-slate-400">Read-only, server-managed MT5. No download needed. Scheduled sync is retained if a live slot is unavailable.</p>
+          {account.liveSyncLastImportUtc && <p>Last live import: {when(account.liveSyncLastImportUtc)}</p>}
+        </div>
+      )}
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={`inline-flex items-center gap-1.5 font-medium text-sm ${badge.cls}`} data-testid="sync-state">{badge.icon}{badge.text}</span>
         <span className="text-slate-500 dark:text-slate-400">
@@ -143,3 +164,4 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
     </div>
   );
 }
+

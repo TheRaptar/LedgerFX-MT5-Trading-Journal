@@ -38,6 +38,8 @@ export interface GatewayHost {
 export interface GatewayConfig {
   sessionSecret: string;
   workerToken?: string;
+  liveHostToken?: string;
+  liveMaxSessions?: number;
   /** Separate, more powerful token that only the backup job holds (export/restore of every user). Unset = backup API disabled. */
   backupToken?: string;
   turnstileSecret?: string;
@@ -71,6 +73,8 @@ export function authConfigFromEnv(env: Record<string, unknown>) {
     if (id && secret) oauth[provider] = { clientId: id, clientSecret: secret };
   }
   return {
+    liveHostToken: env.LIVE_SYNC_ENABLED === 'true' ? str('LIVE_SYNC_HOST_TOKEN') : undefined,
+    liveMaxSessions: Number(env.LIVE_SYNC_MAX_SESSIONS) || 1,
     registrationOpen: env.REGISTRATION_OPEN === 'true',
     termsUrl: str('AUTH_TERMS_URL'),
     privacyUrl: str('AUTH_PRIVACY_URL'),
@@ -389,7 +393,75 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     return json(200, { user: { email, displayName: session.displayName } }, { 'Set-Cookie': makeCookie(entry.storeName, session.token, req.secure) });
   }
 
+  // The Oracle admission token is distinct from the scheduled worker/backup token.
+  // Each terminal receives a separate, short-lived capability for ONE user's ONE account.
+  const liveHostToken = cfg.liveHostToken && SECRET_RE.test(cfg.liveHostToken) &&
+    ![cfg.workerToken,cfg.backupToken,cfg.sessionSecret].includes(cfg.liveHostToken) ? cfg.liveHostToken : undefined;
+  const liveCapacity = Math.max(1, Math.min(4, Math.floor(cfg.liveMaxSessions || 1)));
+  const LIVE_LEASE_MS = 180_000;
+  const ACCOUNT_RE = /^[a-zA-Z0-9_-]{1,100}$/;
+  async function handleLiveWorker(req: GatewayRequest, segs: string[]): Promise<GatewayResponse> {
+    if (!liveHostToken) return json(503,{error:'Live-sync pilot is not enabled.'});
+    if (req.method !== 'POST') return json(404,{error:'Not found.'});
+    const key = `worker:live:${req.ip ?? 'unknown'}`;
+    if (workerLimiter.blocked(key)) return json(429,{error:'Too many failed live session attempts.'});
+    const token = bearer(req.headers);
+    const reject = () => { workerLimiter.fail(key); return json(401,{error:'Invalid or expired live session token.'}); };
+    if (!token || !SECRET_RE.test(token)) return reject();
+    const action = segs[3];
+    const now = Date.now();
+    if (action === 'claim' && segs.length === 4) {
+      if (!timingSafeStringEqual(token,liveHostToken)) return reject();
+      workerLimiter.clear(key);
+      const sessionToken = randomSecret(), hash = digest(sessionToken), expires = now + LIVE_LEASE_MS;
+      const entry = await host.registry('liveClaim',hash,liveCapacity,now,expires);
+      if (!entry) return json(200,{job:null});
+      let job;
+      try {
+        job = await host.user(entry.storeName,'liveGrant',entry.accountId,entry.generation,hash,expires);
+      } catch {
+        // Expiry safely releases capacity if a tenant or registry is temporarily unavailable.
+        return json(503,{error:'Live session admission unavailable.'});
+      }
+      if (!job) {
+        await host.registry('liveRelease',entry.storeName,entry.accountId,hash,now,entry.generation);
+        return json(200,{job:null});
+      }
+      return json(200,{job:{...job,sessionToken,leaseSeconds:LIVE_LEASE_MS/1000}});
+    }
+    const store = segs[4], account = segs[5];
+    if (!store || !account || !STORE_RE.test(store) || !ACCOUNT_RE.test(account)) return json(404,{error:'Not found.'});
+    const hash = digest(token);
+    const generation = await host.registry('liveCheck',store,account,hash,now);
+    // Release is also allowed for a revoked capability, but only with the host token in addition.
+    if (action === 'release' && segs.length === 6) {
+      const hostToken = req.headers['x-currencyfied-live-host'];
+      if (!hostToken || !timingSafeStringEqual(hostToken,liveHostToken)) return json(401,{error:'Invalid host token.'});
+      if (await host.registry('lookupStore',store)) await host.user(store,'liveRelease',account,hash);
+      await host.registry('liveRelease',store,account,hash,now);
+      return json(200,{ok:true});
+    }
+    if (!generation) return reject();
+    workerLimiter.clear(key);
+    if (action === 'renew' && segs.length === 6) {
+      const hostToken = req.headers['x-currencyfied-live-host'];
+      if (!hostToken || !timingSafeStringEqual(hostToken,liveHostToken)) return json(401,{error:'Invalid host token.'});
+      const expires = now + LIVE_LEASE_MS;
+      if (!await host.user(store,'liveRenew',account,generation,hash,now,expires,req.body?.healthy===true) ||
+          !await host.registry('liveRenew',store,account,hash,generation,now,expires)) {
+        return json(409,{error:'Live session revoked.'});
+      }
+      return json(200,{ok:true,leaseSeconds:LIVE_LEASE_MS/1000});
+    }
+    if (action === 'ingest' && (segs.length === 6 || segs.length === 7 && segs[6] === 'candles')) {
+      const outcome = await host.user(store,'liveIngest',account,generation,hash,segs.length===7,req.body);
+      return outcome.ok ? json(200,outcome.result) : json(outcome.status,{error:outcome.error});
+    }
+    return json(404,{error:'Not found.'});
+  }
+
   async function handleWorker(req: GatewayRequest, segs: string[]): Promise<GatewayResponse> {
+    if (segs[2] === 'live') return handleLiveWorker(req,segs);
     const kind = segs[2] === 'backup' ? 'backup' : 'sync';
     if (kind === 'backup' ? !cfg.backupToken : !cfg.workerToken) {
       return json(503, { error: kind === 'backup' ? 'The backup API is not enabled on this server (set BACKUP_TOKEN).' : 'Sync worker API is not enabled on this server.' });
@@ -506,6 +578,16 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
         if (req.method === 'POST' && (req.headers['x-ledgerfx-csrf'] !== '1' ||
             (req.headers.origin && appOrigin && req.headers.origin !== appOrigin))) {
           return json(403, { error: 'Request must come from the app.' });
+        }
+        if (req.method === 'POST' && action === 'live-sync' && segs.length === 3) {
+          if (!cookie || !await host.user(cookie.storeName,'verifySession',cookie.token)) return json(401,{error:'Please sign in again.'});
+          const b = req.body ?? {};
+          if (typeof b.accountId !== 'string' || !ACCOUNT_RE.test(b.accountId) || typeof b.enabled !== 'boolean') return json(400,{error:'Account ID and enabled are required.'});
+          if (b.enabled && !liveHostToken) return json(503,{error:'Live-sync pilot is not enabled yet. Scheduled sync remains available.'});
+          const result = await host.user(cookie.storeName,'setLiveSync',b.accountId,b.enabled);
+          if (!result) return json(400,{error:'Live sync requires a stored Investor password.'});
+          await host.registry('liveRequest',cookie.storeName,b.accountId,result.generation);
+          return json(200,{ok:true});
         }
         if (req.method === 'GET' && action === 'status' && segs.length === 3) {
           let user: unknown = null;
@@ -636,3 +718,4 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
     },
   };
 }
+

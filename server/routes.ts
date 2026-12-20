@@ -303,10 +303,13 @@ export function registerRoutes(app: AppLike): void {
         `SELECT a.id AS id, COALESCE(a.sync_state, '') AS st, COALESCE(a.highest_deal_ticket, 0) AS h, ROUND(COALESCE(a.balance, 0), 2) AS b,
                 (SELECT COUNT(*) FROM mt5_open_positions p WHERE p.account_id = a.id) AS oc,
                 (SELECT COALESCE(SUM(p.ticket), 0) FROM mt5_open_positions p WHERE p.account_id = a.id) AS ot
+          , (SELECT CASE WHEN l.expires_at <= ? THEN 'waiting'
+                      WHEN l.last_import_at IS NULL THEN 'starting' ELSE 'active' END
+                   FROM mt5_live_sync l WHERE l.account_id=a.id) AS live
          FROM mt5_accounts a ORDER BY a.id`,
       )
-      .all() as Array<{ id: string; st: string; h: number; b: number; oc: number; ot: number }>;
-    res.json({ pulse: rows.map((r) => `${r.id}|${r.st}|${r.h}|${r.b}|${r.oc}|${r.ot}`).join(';') });
+      .all(Date.now()) as Array<{ id: string; st: string; h: number; b: number; oc: number; ot: number; live: string | null }>;
+    res.json({ pulse: rows.map((r) => `${r.id}|${r.st}|${r.h}|${r.b}|${r.oc}|${r.ot}|${r.live ?? "off"}`).join(';') });
   });
 
   // Link a new MT5 account (read-only investor credentials encrypted at rest)
@@ -700,6 +703,7 @@ export function registerRoutes(app: AppLike): void {
       res.status(404).json({ error: 'Account not found.' });
       return;
     }
+    db.prepare('DELETE FROM mt5_live_sync WHERE account_id = ?').run(id);
     db.prepare('DELETE FROM mt5_credentials WHERE account_id = ?').run(id);
     db.prepare('DELETE FROM trade_screenshots WHERE account_id = ?').run(id);
     db.prepare('DELETE FROM mt5_accounts WHERE id = ?').run(id);
@@ -1329,6 +1333,7 @@ export function registerRoutes(app: AppLike): void {
     }
 
     const tx = db.transaction(() => {
+      db.prepare('DELETE FROM mt5_live_sync').run();
       db.prepare('DELETE FROM mt5_credentials').run();
       db.prepare('DELETE FROM mt5_accounts').run();
       db.prepare('DELETE FROM trade_screenshots').run();
@@ -1384,3 +1389,4 @@ export function registerRoutes(app: AppLike): void {
     res.json(loadBootstrapPayload(db));
   });
 }
+

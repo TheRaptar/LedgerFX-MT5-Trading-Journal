@@ -38,6 +38,16 @@ export function initRegistrySchema(db: SyncDb): void {
       PRIMARY KEY (store_name, account_id)
     );
     CREATE INDEX IF NOT EXISTS idx_sync_queue_due ON sync_queue(next_due_utc);
+    CREATE TABLE IF NOT EXISTS live_sync_queue (
+      store_name TEXT NOT NULL,
+      account_id TEXT NOT NULL,
+      generation TEXT NOT NULL,
+      available_at INTEGER NOT NULL,
+      lease_hash TEXT,
+      expires_at INTEGER NOT NULL DEFAULT 0,
+      PRIMARY KEY (store_name, account_id)
+    );
+    CREATE INDEX IF NOT EXISTS idx_live_sync_available ON live_sync_queue(available_at);
     CREATE TABLE IF NOT EXISTS server_stats (
       server_norm TEXT PRIMARY KEY,
       server_name TEXT NOT NULL,
@@ -117,6 +127,7 @@ export const registryOps = {
     db.prepare('DELETE FROM oauth_accounts WHERE store_name = ?').run(storeName);
     db.prepare('DELETE FROM users WHERE store_name = ?').run(storeName);
     db.prepare('DELETE FROM sync_queue WHERE store_name = ?').run(storeName);
+    db.prepare("UPDATE live_sync_queue SET generation = '', available_at = ? WHERE store_name = ?").run(Number.MAX_SAFE_INTEGER, storeName);
   },
   listUsers(db: SyncDb): Array<{ emailNorm: string; userId: string; storeName: string }> {
     return (db.prepare('SELECT email_norm, user_id, store_name FROM users ORDER BY created_at').all() as any[]).map((r) => ({
@@ -160,6 +171,56 @@ export const registryOps = {
     for (const r of rows) lease.run(leaseUntil, r.store_name, r.account_id);
     return rows.map((r) => ({ storeName: String(r.store_name), accountId: String(r.account_id), nextDueUtc: String(r.next_due_utc) }));
   },
+  liveRequest(db: SyncDb, store: string, account: string, generation: string | null): void {
+    if (!generation) {
+      // Retain a revoked lease until its expiry, so capacity isn't immediately reused while
+      // the old process is still shutting down. It can no longer renew or ingest.
+      db.prepare("UPDATE live_sync_queue SET generation = '', available_at = ? WHERE store_name = ? AND account_id = ?")
+        .run(Number.MAX_SAFE_INTEGER, store, account);
+      return;
+    }
+    db.prepare(`INSERT INTO live_sync_queue (store_name,account_id,generation,available_at) VALUES (?,?,?,?)
+      ON CONFLICT(store_name,account_id) DO UPDATE SET generation=excluded.generation,available_at=excluded.available_at
+      WHERE live_sync_queue.generation <> excluded.generation`).run(store, account, generation, Date.now());
+  },
+  liveClaim(db: SyncDb, hash: string, capacity: number, now: number, expires: number):
+    { storeName: string; accountId: string; generation: string } | null {
+    return db.transaction(() => {
+      db.prepare("DELETE FROM live_sync_queue WHERE generation = '' AND expires_at <= ?").run(now);
+      const active = Number((db.prepare('SELECT COUNT(*) AS n FROM live_sync_queue WHERE expires_at > ?').get(now) as any).n);
+      if (active >= Math.min(4, Math.max(1, capacity))) return null;
+      // Prefer older requests. Limit each tenant to one simultaneous session while the pilot runs.
+      const row = db.prepare(`SELECT q.store_name,q.account_id,q.generation FROM live_sync_queue q
+        JOIN users u ON u.store_name=q.store_name WHERE q.generation <> '' AND q.available_at <= ?
+        AND q.expires_at <= ? AND NOT EXISTS (SELECT 1 FROM live_sync_queue a
+          WHERE a.store_name=q.store_name AND a.expires_at > ?)
+        ORDER BY q.available_at, q.store_name, q.account_id LIMIT 1`).get(now, now, now) as any;
+      if (!row) return null;
+      db.prepare('UPDATE live_sync_queue SET lease_hash=?, expires_at=? WHERE store_name=? AND account_id=?')
+        .run(hash, expires, row.store_name, row.account_id);
+      return { storeName: String(row.store_name), accountId: String(row.account_id), generation: String(row.generation) };
+    })();
+  },
+  liveCheck(db: SyncDb, store: string, account: string, hash: string, now: number): string | null {
+    const row = db.prepare("SELECT generation FROM live_sync_queue WHERE store_name=? AND account_id=? AND lease_hash=? AND expires_at>? AND generation<>''")
+      .get(store, account, hash, now) as any;
+    return row ? String(row.generation) : null;
+  },
+  liveRenew(db: SyncDb, store: string, account: string, hash: string, generation: string, now: number, expires: number): boolean {
+    if (registryOps.liveCheck(db, store, account, hash, now) !== generation) return false;
+    db.prepare('UPDATE live_sync_queue SET expires_at=? WHERE store_name=? AND account_id=? AND lease_hash=?')
+      .run(expires, store, account, hash);
+    return true;
+  },
+  liveRelease(db: SyncDb, store: string, account: string, hash: string, now: number, dropGeneration?: string): void {
+    // Called only after the isolated host process is stopped, or before a failed claim starts it.
+    const row = db.prepare('SELECT generation FROM live_sync_queue WHERE store_name=? AND account_id=? AND lease_hash=?')
+      .get(store, account, hash) as any;
+    if (!row) return;
+    if (dropGeneration === row.generation || !row.generation) db.prepare('DELETE FROM live_sync_queue WHERE store_name=? AND account_id=? AND lease_hash=?').run(store,account,hash);
+    else db.prepare('UPDATE live_sync_queue SET lease_hash=NULL, expires_at=0, available_at=? WHERE store_name=? AND account_id=? AND lease_hash=?')
+      .run(now+300_000,store,account,hash);
+  },
   queueCount(db: SyncDb, nowIso: string): { total: number; due: number } {
     const total = Number((db.prepare('SELECT COUNT(*) AS n FROM sync_queue').get() as any).n);
     const due = Number((db.prepare('SELECT COUNT(*) AS n FROM sync_queue WHERE next_due_utc <= ?').get(nowIso) as any).n);
@@ -181,3 +242,4 @@ export const registryOps = {
   },
 };
 export type RegistryOpName = keyof typeof registryOps;
+
