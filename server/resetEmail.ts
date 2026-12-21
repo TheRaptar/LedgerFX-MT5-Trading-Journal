@@ -61,7 +61,8 @@ async function sendAuthEmail(
     }
     const response = await fetchImpl(SEND_URL, {
       method: 'POST',
-      redirect: 'error',
+      // Reject 3xx through response.ok. Never forward the API key to a redirect.
+      redirect: 'manual',
       signal: controller.signal,
       headers: { Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json' },
       body: JSON.stringify({

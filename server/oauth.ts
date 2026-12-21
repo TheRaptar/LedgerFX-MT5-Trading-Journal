@@ -59,7 +59,8 @@ function decodePart(segment: string): JsonObject {
 
 async function providerJson(fetchImpl: typeof fetch, endpoint: string, init: RequestInit = {}): Promise<JsonObject> {
   const res = await fetchImpl(endpoint, {
-    ...init, redirect: 'error', signal: AbortSignal.timeout(8_000),
+    // Workers pinned before 2026-12-22 reject redirect: error. Reject 3xx via res.ok below.
+    ...init, redirect: 'manual', signal: AbortSignal.timeout(8_000),
     headers: { Accept: 'application/json', ...(init.method === 'POST' ? { 'Content-Type': 'application/x-www-form-urlencoded' } : {}) },
   });
   if (!res.ok) throw validationError();

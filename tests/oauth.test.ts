@@ -39,7 +39,7 @@ const apple = {
 function mockFetch(provider: OAuthProvider, idToken: string): typeof fetch {
   const expected = provider === 'google' ? google : apple;
   return async (input, init) => {
-    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.redirect, 'manual');
     if (input === expected.token) {
       assert.equal(init?.method, 'POST');
       assert.equal(new Headers(init.headers).get('content-type'), 'application/x-www-form-urlencoded');
@@ -61,6 +61,13 @@ function mockFetch(provider: OAuthProvider, idToken: string): typeof fetch {
 async function main() {
   for (const provider of ['google', 'apple'] as const) {
     const expected = provider === 'google' ? google : apple;
+    let redirects = 0;
+    await assert.rejects(exchangeOAuthCode(provider, client, url(provider), codeFlow, async (_, init) => {
+      redirects++;
+      assert.equal(init?.redirect, 'manual');
+      return Response.redirect('https://example.invalid/redirect', 307);
+    }));
+    assert.equal(redirects, 1);
     const authorize = new URL(oauthAuthorizationUrl(provider, client, url(provider), browserFlow));
     assert.equal(authorize.origin + authorize.pathname, expected.authorize);
     const params = authorize.searchParams;

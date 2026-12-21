@@ -24,7 +24,7 @@ test('reset email sends a plain text one-time link through the Resend API', asyn
     calls += 1;
     assert.equal(input, 'https://api.resend.com/emails');
     assert.equal(init?.method, 'POST');
-    assert.equal(init?.redirect, 'error');
+    assert.equal(init?.redirect, 'manual');
     assert.equal(init?.signal?.aborted, false);
     const headers = new Headers(init?.headers);
     assert.equal(headers.get('authorization'), 'Bearer re_mock_key');
@@ -38,6 +38,18 @@ test('reset email sends a plain text one-time link through the Resend API', asyn
   };
   await sendResetEmail(config, 'user@example.com', new URL(link), fetchImpl);
   assert.equal(calls, 1);
+});
+
+test('email redirects fail without making a second request', async () => {
+  let calls = 0;
+  const redirect: typeof fetch = async (_, init) => {
+    calls++;
+    assert.equal(init?.redirect, 'manual');
+    return Response.redirect('https://example.invalid/redirect', 307);
+  };
+  await assert.rejects(sendVerificationEmail(config, 'user@example.com', link, redirect));
+  await assert.rejects(sendResetEmail(config, 'user@example.com', link, redirect));
+  assert.equal(calls, 2);
 });
 
 test('delivery errors do not expose provider details', async () => {
