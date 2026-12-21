@@ -16,9 +16,11 @@ or a VPS that requires giving the broker password to an untrusted operator.
    under MQL5/Experts. The Windows compile check also produces an EX5 artifact.
 3. In MT5 Tools > Options > Expert Advisors, allow WebRequest for
    `https://currencyfied.com`. No other destination is needed.
-4. In CurrencyFied Accounts, generate a collector token for this exact account.
+4. In CurrencyFied Accounts, turn off Automatic MT5 sync for this account before
+   switching. Choose Set up direct MT5 sync or Rotate collector token.
    This replaces its previous token. Do not use the platform-wide worker token.
-   Use File > Open Data Folder in MT5. Create `MQL5/Files/CurrencyFied.txt`
+   Use File > Open Data Folder in MT5. Move the downloaded private file to
+   `MQL5/Files/CurrencyFied.txt`. Alternatively create it manually
    as plain UTF-8 with Windows line endings, one value per line in this order.
 
    ```text

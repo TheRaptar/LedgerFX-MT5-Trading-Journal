@@ -129,7 +129,7 @@ bool Send(string rows,bool finalBatch)
    char data[],reply[];
    int written=StringToCharArray(body+"}",data,0,WHOLE_ARRAY,CP_UTF8);
    if(written<=1 || ArrayResize(data,written-1)!=written-1 || !Ready()) return false;
-   string headers="Authorization: Bearer "+bearer+"\r\nContent-Type: application/json\r\n",returned;
+   string headers="User-Agent: CurrencyFied/1.0 (+https://currencyfied.com)\r\nAuthorization: Bearer "+bearer+"\r\nContent-Type: application/json\r\n",returned;
    int code=WebRequest("POST",endpoint,headers,10000,data,reply,returned);
    if(code==401 || code==403 || code==404)
    {

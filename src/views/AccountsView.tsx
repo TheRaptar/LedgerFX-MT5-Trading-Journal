@@ -1,3 +1,5 @@
+import directSource from '../../mt5-collector/mql5/CurrencyFiedDirect.mq5?raw';
+import { buildDirectConfig, downloadMt5File } from '../lib/directMt5';
 import React, { useEffect, useState } from 'react';
 import {
   Plus,
@@ -136,7 +138,7 @@ export function AccountsView({
     null,
   );
   const [collectorBusyId, setCollectorBusyId] = useState<string | null>(null);
-  const [collectorError, setCollectorError] = useState<string | null>(null);
+  const [collectorError, setCollectorError] = useState<{ accountId: string; message: string } | null>(null);
   const [copiedCommand, setCopiedCommand] = useState<string | null>(null);
   const [bridgeUrl, setBridgeUrl] = useState('');
   const [emptyHistory, setEmptyHistory] = useState(false);
@@ -224,13 +226,14 @@ export function AccountsView({
 
   async function handleGenerateToken(accountId: string) {
     setCollectorError(null);
+    setCollectorInfo(null);
     setCollectorBusyId(accountId);
     try {
       const res = await api.createIngestToken(accountId);
       onRefreshBootstrap(res.payload);
       setCollectorInfo({ accountId, token: res.token, ingestUrl: res.ingestUrl });
     } catch (err) {
-      setCollectorError(err instanceof Error ? err.message : 'Unable to generate collector token.');
+      setCollectorError({ accountId, message: err instanceof Error ? err.message : 'Unable to generate collector token.' });
     } finally {
       setCollectorBusyId(null);
     }
@@ -242,7 +245,7 @@ export function AccountsView({
       setCopiedCommand(key);
       window.setTimeout(() => setCopiedCommand((cur) => (cur === key ? null : cur)), 2000);
     } catch {
-      setCollectorError('Copy failed — select the command text and copy it manually.');
+      if (collectorInfo) setCollectorError({ accountId: collectorInfo.accountId, message: 'Copy failed. Select and copy the command manually.' });
     }
   }
 
@@ -640,18 +643,17 @@ export function AccountsView({
                     {(acc.connectionType === 'collector' || acc.connectionType === 'managed') && (
                       <button
                         type="button"
-                        disabled={collectorBusyId === acc.id}
-                        onClick={() => handleGenerateToken(acc.id)}
+                        disabled={collectorBusyId !== null}
+                        onClick={() => {
+                          if (acc.hasIngestToken && !window.confirm('Replace this account’s token? Its existing direct EA or Python collector will stop uploading until reconfigured.')) return;
+                          void handleGenerateToken(acc.id);
+                        }}
                         className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium rounded-md bg-slate-900 dark:bg-blue-600 text-white hover:bg-slate-800 dark:hover:bg-blue-500 disabled:opacity-60 whitespace-nowrap"
                       >
                         <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
                         {collectorBusyId === acc.id
                           ? 'Generating...'
-                          : acc.connectionType === 'managed'
-                            ? 'Set up event-triggered sync'
-                            : acc.hasIngestToken
-                              ? 'Rotate Collector Token'
-                              : 'Generate Collector Token'}
+                          : acc.hasIngestToken ? 'Rotate collector token' : 'Set up direct MT5 sync'}
                       </button>
                     )}
                     {acc.connectionType !== 'collector' && acc.connectionType !== 'csv_import' && acc.connectionType !== 'managed' && (
@@ -770,15 +772,43 @@ export function AccountsView({
                 </div>
 
                 {/* Collector token panel (token is shown once, right after it is generated) */}
-                {collectorError && collectorBusyId === null && collectorInfo?.accountId !== acc.id && editingAccountId !== acc.id && acc.connectionType === 'collector' && (
-                  <p role="alert" className="text-xs text-red-700 dark:text-red-400">{collectorError}</p>
+                {(acc.connectionType === 'collector' || acc.connectionType === 'managed') && (
+                  <p className="text-xs text-slate-600 dark:text-slate-400">
+                    Direct MT5 sync skips the shared queue. Each account needs its own always-on desktop MT5 terminal on a trusted host.
+                    {acc.hasIngestToken && ' To download a new setup file, rotate the collector token.'}
+                  </p>
+                )}
+                {collectorError?.accountId === acc.id && (
+                  <p role="alert" className="text-xs text-red-700 dark:text-red-400">{collectorError.message}</p>
                 )}
                 {collectorInfo?.accountId === acc.id && (
                   <div className="p-4 rounded-md bg-blue-50 dark:bg-blue-950/30 border border-blue-200 dark:border-blue-900 space-y-3 text-xs">
                     <div className="flex items-center gap-2 font-semibold text-blue-900 dark:text-blue-200">
                       <ShieldCheck className="w-4 h-4" aria-hidden="true" />
-                      Collector setup — copy this now, the token is shown only once
+                      Direct MT5 sync · Save your private configuration before closing
                     </div>
+                    {(() => {
+                      if (acc.liveSyncRequested) return <p>Turn off Automatic MT5 sync for this account before starting a direct collector.</p>;
+                      const config = buildDirectConfig(acc, collectorInfo);
+                      if (!config) return <p>Direct setup requires a currencyfied.com account URL, numeric login and exact broker server.</p>;
+                      return (
+                        <div className="space-y-3">
+                          <p>Keep CurrencyFied.txt private. It contains a token that can write to this account. Never share it or add your broker password.</p>
+                          <div className="flex flex-wrap gap-3">
+                            <button type="button" className="underline" onClick={() => downloadMt5File('CurrencyFiedDirect.mq5', directSource)}>Download CurrencyFiedDirect.mq5</button>
+                            <button type="button" className="underline" onClick={() => downloadMt5File('CurrencyFied.txt', config)}>Download private CurrencyFied.txt for #{acc.accountLogin}</button>
+                          </div>
+                          <ol className="list-decimal pl-5 space-y-1">
+                            <li>Sign in with the investor password for #{acc.accountLogin} on {acc.brokerServer}. Keep trading and DLL imports disabled.</li>
+                            <li>Choose File → Open Data Folder. Move the .mq5 to MQL5/Experts and CurrencyFied.txt to MQL5/Files. Keep the exact filenames and use separate data folders for each account.</li>
+                            <li>Compile the .mq5 in MetaEditor with F7. In MT5 under Tools → Options → Expert Advisors, allow WebRequest for https://currencyfied.com.</li>
+                            <li>Attach CurrencyFiedDirect to one chart. Check the Experts log for an accepted import and verify the journal. Startup covers 30 days. Keep this terminal connected for trade events.</li>
+                          </ol>
+                        </div>
+                      );
+                    })()}
+                    <details>
+                    <summary className="cursor-pointer">Python collector and one-time imports (shows private token)</summary>
                     <ol className="list-decimal pl-5 space-y-1 text-slate-700 dark:text-slate-300">
                       <li>On Windows, open MetaTrader 5 and sign in to this account with the Investor (read-only) password.</li>
                       <li>From the <span className="font-mono">mt5-collector</span> folder, install Python 3.10+ dependencies with <span className="font-mono">python -m pip install -r requirements-events.txt</span>.</li>
@@ -814,6 +844,7 @@ export function AccountsView({
                       The URL uses this site&apos;s address. If CurrencyFied runs on another machine than the one hosting it publicly, set{' '}
                       <span className="font-mono">APP_URL</span> on the server so the URL is reachable from your Windows PC (HTTPS required except localhost).
                     </p>
+                    </details>
                     <button
                       type="button"
                       onClick={() => setCollectorInfo(null)}

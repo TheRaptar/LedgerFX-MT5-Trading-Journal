@@ -1,3 +1,4 @@
+import { buildDirectConfig } from '../src/lib/directMt5';
 /**
  * Multi-user, isolation, credential-vault and sync-worker tests against the REAL Express stack
  * (gateway + per-user SQLite stores + routes). Synthetic data only.
@@ -509,6 +510,42 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     const first = (await claim()).json.job, second = (await claim()).json.job;
     assert.ok(first && second); assert.notEqual(first.storeName,second.storeName);
     assert.equal((await claim()).json.job,null);
+    // The managed fleet is full. Two users can still upload from three independent terminals.
+    const owners = [new Client('direct1'), new Client('direct2')];
+    for (const [i, client] of owners.entries()) {
+      const registered = await client.call('POST', '/api/auth/register', {
+        email: `direct${i}@example.test`, password: PW, displayName: 'Direct test',
+      });
+      assert.equal(registered.status, 201);
+    }
+    const uploads = [];
+    for (const [i, client] of [owners[0], owners[0], owners[1]].entries()) {
+      const accountLogin = String(820000 + i), brokerServer = 'Pepperstone-Demo';
+      const created = await client.call('POST', '/api/accounts/connect', {
+        accountLogin, brokerServer, password: 'investor-test', passwordType: 'investor', mode: 'stored',
+      });
+      assert.equal(created.status, 201);
+      const id = created.json.accountId;
+      const issued = await client.call('POST', `/api/accounts/${id}/ingest-token`, {});
+      assert.equal(issued.status, 201);
+      const path = new URL(issued.json.ingestUrl).pathname;
+      const info = { accountId: id, ingestUrl: 'https://currencyfied.com' + path, token: issued.json.token };
+      const account = { id, accountLogin, brokerServer };
+      assert.equal(buildDirectConfig(account, info), [info.ingestUrl, info.token, accountLogin, brokerServer, ''].join('\r\n'));
+      assert.equal(buildDirectConfig({ ...account, id: 'other' }, info), null);
+      assert.equal(buildDirectConfig({ ...account, brokerServer: 'demo\nextra' }, info), null);
+      assert.equal(buildDirectConfig(account, { ...info, ingestUrl: 'https://other.test' + path }), null);
+      assert.equal(buildDirectConfig(account, { ...info, token: 'invalid' }), null);
+      uploads.push({ path, token: info.token, accountLogin });
+    }
+    const sendAll = () => Promise.all(uploads.map(u => worker('POST', u.path, batchFor(u.accountLogin), u.token)));
+    for (const r of await sendAll()) {
+      assert.equal(r.status, 200);
+      assert.deepEqual(r.json.rejections, []);
+    }
+    for (const r of await sendAll()) assert.equal(r.json.deals.unchanged, 2);
+    assert.equal((await worker('POST', uploads[1].path, batchFor(uploads[1].accountLogin), uploads[0].token)).status, 401);
+    assert.equal((await claim()).json.job, null);
     const [a,b] = [first,second];
     const pathFor = (job: any, action='ingest') => `/api/worker/live/${action}/${job.storeName}/${job.accountId}`;
     assert.equal((await worker('POST',pathFor(b),batchFor(b.login),a.sessionToken)).status,401);
