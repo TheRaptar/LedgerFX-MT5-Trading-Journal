@@ -1,0 +1,56 @@
+name: Configure isolated CurrencyFied host
+on:
+  push:
+    branches: [codex/configure-live-host]
+    paths: [.github/workflows/configure-live-host.yml]
+permissions: {}
+jobs:
+  pair:
+    runs-on: ubuntu-latest
+    timeout-minutes: 13
+    steps:
+      - name: Identify this run
+        id: key
+        run: |
+          umask 077
+          ssh-keygen -q -t ed25519 -N '' -f "$RUNNER_TEMP/pair"
+          echo "pub=$(cut -d' ' -f2 "$RUNNER_TEMP/pair.pub" | tr '/+' '_-')" >> "$GITHUB_OUTPUT"
+          echo "host ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIL45s4gcniS+tQ8NaYHtoI8RTb1aTqNpaKQryN1DEzDa" > "$RUNNER_TEMP/known"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: live-${{ steps.key.outputs.pub }}
+          path: ${{ runner.temp }}/pair.pub
+          retention-days: 1
+      - name: Pair one new host with the Cloudflare Worker
+        env:
+          HOST: ${{ secrets.CF_ORACLE_HOST }}
+          API: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          python3 - <<'PY'
+          import os,secrets,subprocess,json,ipaddress,time,http.client
+          token=secrets.token_urlsafe(32)
+          root=os.environ['RUNNER_TEMP']
+          api=os.environ.pop('API').strip()
+          if not api: raise SystemExit(1)
+          host=str(ipaddress.IPv4Address(os.environ.pop('HOST').strip()))
+          path='/client/v4/accounts/3168cf634a23cb622605601c7287cec1/workers/scripts/ledgerfx/secrets'
+          def request(method):
+              conn=http.client.HTTPSConnection('api.cloudflare.com',timeout=20)
+              body=None if method=='GET' else json.dumps(dict(name='LIVE_SYNC_HOST_TOKEN',type='secret_text',text=token))
+              conn.request(method,path,body,{'Content-Type':'application/json','Authorization':'Bearer '+api})
+              res=conn.getresponse()
+              if res.status not in (200,201): raise SystemExit('Worker secret configuration unavailable')
+              data=json.load(res)
+              if not data.get('success'): raise SystemExit(3)
+              return data['result']
+          if any(x['name']=='LIVE_SYNC_HOST_TOKEN' for x in request('GET')): raise SystemExit('Existing host token preserved')
+          cmd=['ssh','-T','-F','/dev/null','-i',root+'/pair','-o','IdentitiesOnly=yes','-o','BatchMode=yes','-o','ConnectTimeout=8','-o','HostKeyAlias=host','-o','UserKnownHostsFile='+root+'/known','-o','StrictHostKeyChecking=yes','ubuntu@'+host,'pair']
+          for i in range(40):
+              r=subprocess.run(cmd,input=token.encode(),stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=20)
+              if r.returncode==0: break
+              if r.returncode!=255: raise SystemExit('Host refused pairing')
+              time.sleep(12)
+          else: raise SystemExit('Receiver unavailable')
+          request('PUT')
+          print('Dedicated host credential installed')
+          PY
