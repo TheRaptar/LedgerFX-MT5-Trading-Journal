@@ -43,7 +43,8 @@ class Api:
         self.opener = urllib.request.build_opener(NoRedirect())
 
     def post(self, path: str, body: dict, token: str, host=False):
-        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json"}
+        headers = {"Authorization": f"Bearer {token}", "Content-Type": "application/json",
+                   "User-Agent": "CurrencyFied/1.0 (+https://currencyfied.com)"}
         if host:
             headers["X-CurrencyFied-Live-Host"] = self.token
         request = urllib.request.Request(self.origin + "/api/worker/live/" + path,
@@ -52,7 +53,7 @@ class Api:
             return json.load(response)
 
     def claim(self):
-        return self.post("claim", {}, self.token).get("job")
+        return self.post("claim", {}, self.token)["job"]
 
     def control(self, action, job, healthy=False):
         return self.post(f'{action}/{job["storeName"]}/{job["accountId"]}',
@@ -293,7 +294,12 @@ def supervise(args, root, template):
                 try:
                     started = time.monotonic()
                     job = api.claim()
-                except (OSError, ValueError):
+                    print("CurrencyFied account claimed" if job else "CurrencyFied queue ready", flush=True)
+                except urllib.error.HTTPError as err:
+                    print("CurrencyFied queue HTTP", err.code, flush=True)
+                    job = None
+                except (OSError, ValueError, KeyError):
+                    print("CurrencyFied queue unavailable", flush=True)
                     job = None
                 if job:
                     # On unexpected setup failure stop this supervisor rather than risk reusing a dirty prefix.

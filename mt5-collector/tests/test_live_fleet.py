@@ -99,6 +99,16 @@ class LiveFleetTests(unittest.TestCase):
         self.assertEqual(len(closed), 8)
         self.assertEqual(pauses, [5, 5, 5])
 
+    def test_host_identifies_itself_and_requires_a_queue_response(self):
+        api = host.Api("https://example.test", "H"*43)
+        with patch.object(api.opener, "open", return_value=io.BytesIO(b'{"job":null}')) as send:
+            self.assertIsNone(api.claim())
+            request = send.call_args.args[0]
+            self.assertTrue(request.get_header("User-agent").startswith("CurrencyFied/"))
+        with patch.object(api.opener, "open", return_value=io.BytesIO(b'{}')):
+            with self.assertRaises(KeyError):
+                api.claim()
+
     def test_session_paths_and_https(self):
         host.validate_job(job())
         with self.assertRaises(ValueError):
