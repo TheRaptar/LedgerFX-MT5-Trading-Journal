@@ -687,7 +687,9 @@ export function registerRoutes(app: AppLike): void {
     ).replace(/\/+$/, '');
     res.status(201).json({
       token,
-      ingestUrl: `${baseUrl}/api/ingest/${encodeURIComponent(id)}`,
+      // The multi-user gateway supplies a trusted store header after authentication.
+      // Single-store deployments still use their original account-only path.
+      ingestUrl: `${baseUrl}/api/ingest/${req.headers['x-ledgerfx-store'] ? encodeURIComponent(storeOf(req)) + '/' : ''}${encodeURIComponent(id)}`,
       payload: loadBootstrapPayload(db),
     });
   });

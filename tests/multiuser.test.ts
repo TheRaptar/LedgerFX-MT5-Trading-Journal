@@ -272,6 +272,26 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal(due, undefined);
   });
 
+  await test('event upload URLs isolate users and reject rotated tokens', async () => {
+    const issue = async (c: Client, id: string) => {
+      const { status, json } = await c.call('POST', `/api/accounts/${id}/ingest-token`, {});
+      assert.equal(status, 201);
+      const path = new URL(json.ingestUrl).pathname;
+      assert.match(path, /^\/api\/ingest\/[A-Za-z0-9_-]+\/[A-Za-z0-9_-]+$/);
+      return { path, token: json.token };
+    };
+    const a = await issue(alice, aliceAcc);
+    const b = await issue(bob, bobAcc);
+    assert.notEqual(a.path.split('/')[3], b.path.split('/')[3]);
+    const payload = batchFor('555111');
+    assert.equal((await worker('POST', b.path, payload, a.token)).status, 401);
+    assert.equal((await worker('POST', a.path, payload, b.token)).status, 401);
+    assert.equal((await worker('POST', b.path, payload, b.token)).status, 200);
+    assert.equal((await worker('POST', b.path, payload, b.token)).json.deals.unchanged, 2);
+    await issue(bob, bobAcc);
+    assert.equal((await worker('POST', b.path, payload, b.token)).status, 401);
+  });
+
   await test('candles: worker ingest is token-gated, per-user, readable only by the owner; drawings are per-user', async () => {
     const bobJob = jobs.find((j) => j.accountId === bobAcc);
     const t0 = Math.floor(Date.UTC(2026, 0, 5, 10, 0) / 1000);

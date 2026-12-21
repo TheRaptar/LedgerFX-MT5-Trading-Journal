@@ -1,0 +1,54 @@
+name: Compile direct MT5 collector
+on:
+  push:
+    branches: [codex/mt5-native-validation]
+    paths:
+      - 'mt5-collector/mql5/CurrencyFiedDirect.mq5'
+      - '.github/workflows/mt5-direct-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  compile:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install official MT5 terminal and MetaEditor
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:RUNNER_TEMP 'mt5setup.exe'
+          Invoke-WebRequest -Uri 'https://download.mql5.com/cdn/web/metaquotes.software.corp/mt5/mt5setup.exe' -OutFile $setup
+          Start-Process -FilePath $setup -ArgumentList '/auto' -Wait
+          $root = 'C:\Program Files\MetaTrader 5'
+          if (!(Test-Path "$root\terminal64.exe") -or !(Test-Path "$root\metaeditor64.exe")) {
+            throw 'The official installer did not produce the terminal and editor.'
+          }
+          Get-Process terminal64 -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host 'Native MT5 terminal and MetaEditor installed.'
+      - name: Compile direct read-only OnTradeTransaction EA
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $dir = Join-Path $env:RUNNER_TEMP 'CFValidation'
+          New-Item -ItemType Directory -Path $dir -Force | Out-Null
+          $src = Join-Path $dir 'CurrencyFiedDirect.mq5'
+          Copy-Item 'mt5-collector/mql5/CurrencyFiedDirect.mq5' $src
+          $editor = 'C:\Program Files\MetaTrader 5\metaeditor64.exe'
+          $compileArg = '/compile:"' + $src + '"'
+          Start-Process -FilePath $editor -ArgumentList @($compileArg, '/log') -Wait
+          $log = [IO.Path]::ChangeExtension($src, '.log')
+          if (Test-Path $log) { Get-Content $log }
+          if (!(Test-Path ([IO.Path]::ChangeExtension($src, '.ex5')))) {
+            throw 'MetaEditor did not produce the compiled EA.'
+          }
+          Write-Host 'Direct CurrencyFied event EA compiled on native Windows.'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: CurrencyFiedDirect
+          path: ${{ runner.temp }}/CFValidation/CurrencyFiedDirect.ex5
+          if-no-files-found: error
+          retention-days: 14

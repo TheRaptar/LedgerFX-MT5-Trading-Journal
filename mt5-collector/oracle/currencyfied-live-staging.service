@@ -1,0 +1,33 @@
+[Unit]
+Description=CurrencyFied isolated MT5 staging supervisor
+After=network-online.target
+Wants=network-online.target
+ConditionPathExists=/etc/currencyfied-live/staging.env
+ConditionPathExists=/opt/currencyfied-live/template/.currencyfied-template-validated
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=currencyfied-live
+StateDirectoryMode=0700
+WorkingDirectory=/opt/currencyfied-live
+Environment=PATH=/opt/currencyfied-live/pkg/opt/wine-staging/bin:/usr/bin:/bin
+Environment=CF_DEMO_STARTUP=1
+EnvironmentFile=/etc/currencyfied-live/staging.env
+LoadCredential=host-token:/etc/currencyfied-live/host-token
+Environment=CF_LIVE_HOST_TOKEN_FILE=%d/host-token
+ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1024x768x24 -nolisten tcp" /bin/sh -ec 'exec /usr/bin/python3 -B oracle/live_supervisor.py --template /opt/currencyfied-live/template --state /var/lib/currencyfied-live/sessions --display "$$DISPLAY" --capacity 1'
+Restart=on-failure
+RestartSec=45
+KillMode=control-group
+TimeoutStopSec=60
+PrivateTmp=yes
+TemporaryFileSystem=/dev/shm:rw,nosuid,nodev,mode=1777
+ProtectHome=yes
+ProtectSystem=strict
+NoNewPrivileges=yes
+UMask=0077
+LimitCORE=0
+
+[Install]
+WantedBy=multi-user.target

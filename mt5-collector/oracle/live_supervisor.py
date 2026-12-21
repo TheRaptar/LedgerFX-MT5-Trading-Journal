@@ -83,7 +83,8 @@ def memory_available_mb():
 def wine_env(prefix: Path, display: str):
     # Explicit allowlist; NEVER inherit the supervisor's API credentials.
     env = {k: os.environ[k] for k in ("PATH", "HOME", "USER", "LANG", "LC_ALL", "XAUTHORITY") if k in os.environ}
-    env.update(WINEPREFIX=str(prefix), WINEDEBUG="-all", DISPLAY=display)
+    env.update(WINEPREFIX=str(prefix), WINEDEBUG="-all", DISPLAY=display,
+               HOME=str(prefix), WINEDLLOVERRIDES="mscoree,mshtml=")
     return env
 
 
@@ -122,15 +123,34 @@ class Session:
             return False
 
     def dispose(self):
+        clear_login(self.path)
         stop_prefix(self.path, self.display, self.process)
         shutil.rmtree(self.path)
 
 
-def launch(api, root, template, display, job, claim_started):
-    validate_job(job)
+def login_dir(path):
+    return Path("/dev/shm") / ("currencyfied-" + path.name)
+
+
+def clear_login(path):
+    folder = login_dir(path)
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
+def map_login(path):
+    # Never fall back to writing the startup password to the persistent prefix.
+    if subprocess.check_output(["stat", "-f", "-c", "%T", "/dev/shm"]).strip() != b"tmpfs":
+        raise RuntimeError("Demo startup requires tmpfs")
+    folder = login_dir(path)
+    folder.mkdir(mode=0o700)
+    (path / "dosdevices/r:").symlink_to(folder)
+
+
+def prepare_prefix(root, template):
+    """Create a fresh, credential-free copy before requesting a short lease."""
     # Random directory name, never include user ID or login in a filesystem path.
     path = Path(os.path.join(root, "lease-" + os.urandom(16).hex()))
-    process = None
     try:
         shutil.copytree(template, path, symlinks=True)
         path.chmod(0o700)
@@ -148,13 +168,30 @@ def launch(api, root, template, display, job, claim_started):
         shutil.copytree(CODE / "collector", runner / "collector",
                         ignore=shutil.ignore_patterns("__pycache__"))
         shutil.copy2(Path(__file__).with_name("live_session.py"), runner / "live_session.py")
+        return path
+    except Exception:
+        if path.exists():
+            shutil.rmtree(path)
+        raise
+
+
+def launch(api, root, template, display, job, claim_started, *, prepared=None):
+    validate_job(job)
+    process = None
+    path = prepared if prepared is not None else prepare_prefix(root, template)
+    try:
         if time.monotonic() - claim_started > 90:
-            raise RuntimeError("Template copy exceeded safe lease startup interval")
+            raise RuntimeError("Exceeded safe lease startup interval")
         payload = dict(job, pushUrl=api.origin + f'/api/worker/live/ingest/{job["storeName"]}/{job["accountId"]}')
+        if job["server"] == "MetaQuotes-Demo" and os.environ.get("CF_DEMO_STARTUP") == "1":
+            map_login(path)
+            payload["demoStartup"] = True
+        else:
+            payload.pop("demoStartup", None)
         process = subprocess.Popen(["wine", r"C:\CurrencyFied\Python\python.exe",
                                     r"C:\CurrencyFied\runner\live_session.py"],
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                                   env=wine_env(path, display), start_new_session=True)
+                                   env=wine_env(path, display), cwd=path / "drive_c", start_new_session=True)
         try:
             process.stdin.write((json.dumps(payload) + "\n").encode())
             process.stdin.close()
@@ -165,6 +202,7 @@ def launch(api, root, template, display, job, claim_started):
     except Exception:
         if path.exists():
             # Do NOT release a lease if cleanup fails. Stop admitting accounts.
+            clear_login(path)
             stop_prefix(path, display, process)
             shutil.rmtree(path)
         raise
@@ -195,17 +233,23 @@ def main():
         raise ValueError("Template requires operator validation with a demo account, then credentials removed.")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     root.chmod(0o700)
-    lock = (root / "supervisor.lock").open("w")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (root / "supervisor.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return supervise(args, root, template)
+
+
+def supervise(args, root, template):
     token_file = Path(os.environ["CF_LIVE_HOST_TOKEN_FILE"])
     if token_file.stat().st_mode & 0o077:
         raise ValueError("Host token file must be private (0600).")
     api = Api(os.environ["CF_ORIGIN"], token_file.read_text().strip())
     for stale in root.glob("lease-*"):
         if stale.is_dir() and not stale.is_symlink():
+            clear_login(stale)
             stop_prefix(stale, args.display)
             shutil.rmtree(stale)
     sessions = []
+    prepared = None
     next_claim = 0.0
     try:
         while not STOP:
@@ -214,7 +258,7 @@ def main():
                 healthy = session.healthy()
                 # Stop before the remote lease expires if renewals cannot be confirmed.
                 expired = now >= session.deadline
-                startup_timeout = now - session.created >= 240 and not healthy
+                startup_timeout = now - session.created >= 360 and not healthy
                 failed = session.process.poll() is not None or expired or startup_timeout
                 if not failed and now >= session.renew_at:
                     try:
@@ -240,6 +284,11 @@ def main():
             if (now >= next_claim and len(sessions) < args.capacity
                     and memory_available_mb() >= max(300, args.min_available_mb)
                     and shutil.disk_usage(root).free >= 6 * 1024**3):
+                # On a single-slot Micro, cold copies can exceed the lease budget.
+                # Keep one unused copy across empty claims. Never recycle a used one.
+                if args.capacity == 1 and prepared is None:
+                    prepared = prepare_prefix(root, template)
+                    continue  # recheck STOP and resources after the slow copy
                 next_claim = now + 60
                 try:
                     started = time.monotonic()
@@ -248,9 +297,12 @@ def main():
                     job = None
                 if job:
                     # On unexpected setup failure stop this supervisor rather than risk reusing a dirty prefix.
-                    sessions.append(launch(api, root, template, args.display, job, started))
+                    ready, prepared = prepared, None
+                    sessions.append(launch(api, root, template, args.display, job, started, prepared=ready))
             time.sleep(2)
     finally:
+        if prepared is not None:
+            shutil.rmtree(prepared)
         for session in sessions:
             session.dispose()
             try:
