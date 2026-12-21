@@ -213,6 +213,14 @@ async function main() {
     const countBefore = sendLog.filter(m=>m.subject==='Reset your CurrencyFied password').length;
     await direct('forgot-password',{email:'old-unverified@example.test'});
     assert.equal(sendLog.filter(m=>m.subject==='Reset your CurrencyFied password').length,countBefore);
+    const legacyVerify = tokenFromMail('Verify your email before resetting your CurrencyFied password');
+    assert.equal((await direct('reset-password', {token:legacyVerify,newPassword})).status,400);
+    assert.equal((await direct('verify-email', {token:legacyVerify})).status,401);
+    assert.equal((await direct('verify-email', {token:legacyVerify},old.cookie)).status,200);
+    await direct('forgot-password',{email:'old-unverified@example.test'});
+    const legacyReset = tokenFromMail('Reset your CurrencyFied password');
+    assert.equal((await direct('reset-password',{token:legacyReset,newPassword})).status,200);
+    assert.equal((await direct('reset-password',{token:legacyReset,newPassword})).status,400);
     const startGoogle = await direct('oauth/start',{provider:'google',intent:'signup',...policy});
     assert.equal(startGoogle.status,200);
     const auth = new URL(startGoogle.json.authorizationUrl);

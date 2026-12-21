@@ -4,7 +4,7 @@ export interface ResetEmailConfig {
 }
 
 const SEND_URL = 'https://api.resend.com/emails';
-const SEND_TIMEOUT_MS = 5_000;
+const SEND_TIMEOUT_MS = 7_000;
 const MAILBOX = /^[A-Z0-9!#$%&'*+/=?^_\x60{|}~.-]{1,64}@[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?(?:\.[A-Z0-9](?:[A-Z0-9-]{0,61}[A-Z0-9])?)+$/i;
 
 export function isAuthMailbox(value: string): boolean {
@@ -26,14 +26,20 @@ export function resetEmailFromEnv(env: Record<string, unknown>): ResetEmailConfi
   return env.EMAIL_RECOVERY_ENABLED === '1' ? authEmailFromEnv(env) : undefined;
 }
 
-type AuthEmailPurpose = 'reset' | 'verify';
+type AuthEmailPurpose = 'reset' | 'verify' | 'recoveryVerification';
 
 const MESSAGE = {
   reset: {
     subject: 'Reset your CurrencyFied password',
-    intro: 'Open this one-time link to choose a new CurrencyFied password:',
+    intro: 'Open this one-time link within 20 minutes to choose a new CurrencyFied password.',
     ignore: 'If you did not request a password reset, ignore this email.',
     error: 'Password reset email could not be sent.',
+  },
+  recoveryVerification: {
+    subject: 'Verify your email before resetting your CurrencyFied password',
+    intro: 'To protect your journal, open this link in a browser where you are already signed in to CurrencyFied. Confirm your email, then request a new password reset. This verification link expires in one hour.',
+    ignore: 'If you are signed out, use an existing session or a sign-in provider already linked to your account. If you did not request this message, ignore it.',
+    error: 'Verification email could not be sent.',
   },
   verify: {
     subject: 'Verify your CurrencyFied email',
@@ -52,35 +58,48 @@ async function sendAuthEmail(
   fetchImpl: typeof fetch,
 ): Promise<void> {
   const message = MESSAGE[purpose];
-  const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
-  try {
-    const url = new URL(link);
-    if (url.protocol !== 'https:' || url.username || url.password || !isAuthMailbox(email)) {
-      throw new Error(message.error);
-    }
-    const response = await fetchImpl(SEND_URL, {
-      method: 'POST',
-      // Reject 3xx through response.ok. Never forward the API key to a redirect.
-      redirect: 'manual',
-      signal: controller.signal,
-      headers: { Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        from: 'CurrencyFied <' + config.from + '>',
-        to: [email],
-        subject: message.subject,
-        text: message.intro + '\n\n' + url.href + '\n\n' + message.ignore,
-      }),
-    });
-    // Do not read or log the provider response: it may include recipient data.
-    void response.body?.cancel().catch(() => {});
-    if (!response.ok) throw new Error(message.error);
-  } catch {
-    // Never propagate provider errors that might contain recipient data, a link, or credentials.
+  const idempotencyKey = crypto.randomUUID();
+  const url = new URL(link);
+  if (url.protocol !== 'https:' || url.username || url.password || !isAuthMailbox(email)) {
     throw new Error(message.error);
-  } finally {
-    clearTimeout(timeout);
   }
+  // Reuse both the token and provider idempotency key if the first response is lost.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), SEND_TIMEOUT_MS);
+    let status = 0;
+    try {
+      const response = await fetchImpl(SEND_URL, {
+        method: 'POST',
+        redirect: 'manual',
+        signal: controller.signal,
+        headers: {
+          Authorization: 'Bearer ' + config.apiKey, 'Content-Type': 'application/json',
+          'Idempotency-Key': idempotencyKey,
+        },
+        body: JSON.stringify({
+          from: 'CurrencyFied <' + config.from + '>',
+          to: [email],
+          subject: message.subject,
+          text: message.intro + '\n\n' + url.href + '\n\n' + message.ignore,
+        }),
+      });
+      status = response.status;
+      void response.body?.cancel().catch(() => {});
+      if (response.ok) {
+        console.info('CurrencyFied mail accepted', purpose);
+        return;
+      }
+    } catch {
+      // Never log provider bodies, credentials, recipients or links.
+    } finally {
+      clearTimeout(timeout);
+    }
+    console.warn('CurrencyFied mail failure', purpose, status);
+    if (attempt || (status && status < 500 && status !== 429 && status !== 408)) break;
+    await new Promise(resolve => setTimeout(resolve, 1100));
+  }
+  throw new Error(message.error);
 }
 
 export function sendResetEmail(
@@ -90,6 +109,12 @@ export function sendResetEmail(
   fetchImpl: typeof fetch = fetch,
 ): Promise<void> {
   return sendAuthEmail('reset', config, email, link, fetchImpl);
+}
+
+export function sendRecoveryVerification(
+  config: ResetEmailConfig, email: string, link: string | URL, fetchImpl: typeof fetch = fetch,
+): Promise<void> {
+  return sendAuthEmail('recoveryVerification', config, email, link, fetchImpl);
 }
 
 export function sendVerificationEmail(

@@ -40,6 +40,25 @@ test('reset email sends a plain text one-time link through the Resend API', asyn
   assert.equal(calls, 1);
 });
 
+test('retry uses the same message and private idempotency key, permanent errors stop', async () => {
+  const attempts: RequestInit[] = [];
+  await sendResetEmail(config, 'user@example.com', link, async (_, init) => {
+    attempts.push(init!);
+    return new Response(null, { status: attempts.length === 1 ? 503 : 200 });
+  });
+  assert.equal(attempts.length, 2);
+  const keys = attempts.map(a => new Headers(a.headers).get('idempotency-key'));
+  assert.ok(keys[0]);
+  assert.equal(keys[0], keys[1]);
+  assert.equal(attempts[0].body, attempts[1].body);
+  let count = 0;
+  await assert.rejects(sendResetEmail(config, 'user@example.com', link, async () => {
+    count++;
+    return new Response(null, { status: 403 });
+  }));
+  assert.equal(count, 1);
+});
+
 test('email redirects fail without making a second request', async () => {
   let calls = 0;
   const redirect: typeof fetch = async (_, init) => {

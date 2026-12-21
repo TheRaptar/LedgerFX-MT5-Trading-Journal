@@ -133,7 +133,8 @@ export function PasswordRecoveryFlow({ emailEnabled, resetToken, onBackToSignIn,
             <CheckCircle2 className="mb-4 size-8 text-emerald-300" aria-hidden="true" />
             <h1 className="font-display text-2xl font-semibold text-slate-50 text-balance">Check your inbox</h1>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-400" role="status">
-              If an account can receive email recovery at that address, a reset link is on its way. Check your spam folder if it doesn’t arrive.
+              If this address is registered, check your inbox and spam folder for a reset link or instructions to verify your email first.
+              Reset links expire after 20 minutes. If you’ve requested three emails in an hour, wait an hour before trying again.
             </p>
             <button type="button" className={`${linkClassName} mt-4`} onClick={() => changeStep('forgot')}>Try another address</button>
           </>

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { hashPassword, timingSafeStringEqual, verifyPassword } from './crypto.ts';
 import { oauthAuthorizationUrl, exchangeOAuthCode, type OAuthClient, type OAuthProvider } from './oauth.ts';
-import { isAuthMailbox, resetEmailFromEnv, sendResetEmail, sendVerificationEmail, type ResetEmailConfig } from './resetEmail.ts';
+import { isAuthMailbox, resetEmailFromEnv, sendRecoveryVerification, sendResetEmail, sendVerificationEmail, type ResetEmailConfig } from './resetEmail.ts';
 import type { RegistryOpName } from './registry.ts';
 import { MASTER_CONSENT_TEXT, MASTER_CONSENT_VERSION, type UserOpName } from './userStore.ts';
 import { searchServers, detectServer } from '../src/shared/mt5Servers.ts';
@@ -179,16 +179,21 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   function redirectAuth(result = '', headers: Record<string, string> = {}): GatewayResponse {
     return json(303, {}, { Location: '/' + result, 'Referrer-Policy': 'no-referrer', ...headers });
   }
-  function emailWork(req: GatewayRequest, purpose: EmailPurpose, email: string, store: string): Promise<boolean> {
+  function emailWork(req: GatewayRequest, purpose: EmailPurpose, email: string, store: string, recoveryVerification = false): Promise<boolean> {
     if (!emailConfig || !appOrigin || !req.secure) return Promise.resolve(false);
     const token = emailToken(purpose, store);
     const hash = digest(token);
     const url = new URL(appOrigin);
     url.hash = `${purpose === 'reset' ? 'reset' : 'verify-email'}=${token}`;
     return (async () => {
-      if (!await host.user(store, 'issueAuthToken', purpose, hash, Date.now() + (purpose === 'reset' ? 20 * 60_000 : HOUR))) return false;
+      if (!await host.user(store, 'issueAuthToken', purpose, hash, Date.now() + (purpose === 'reset' ? 20 * 60_000 : HOUR))) {
+        // Older unverified journals require proof of an authenticated session as well as the mailbox.
+        if (purpose === 'reset') return emailWork(req, 'verify', email, store, true);
+        return false;
+      }
       try {
         if (purpose === 'reset') await sendResetEmail(emailConfig, email, url, doFetch);
+        else if (recoveryVerification) await sendRecoveryVerification(emailConfig, email, url, doFetch);
         else await sendVerificationEmail(emailConfig, email, url, doFetch);
         return true;
       } catch {
@@ -658,9 +663,13 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           const email = normaliseEmail(req.body?.email);
           if (!email) return json(400, { error: 'Enter a valid email address.' });
           const work = (async () => {
-            if (!await rate('forgot-ip', req.ip ?? 'unknown', 12) || !await rate('forgot-email', email, 3)) return;
+            if (!await rate('forgot-ip', req.ip ?? 'unknown', 12) || !await rate('forgot-email', email, 3)) {
+              console.info('CurrencyFied recovery limited');
+              return;
+            }
             const entry = await host.registry('lookupEmail', email);
             if (entry) await emailWork(req, 'reset', email, entry.storeName);
+            else console.info('CurrencyFied recovery unavailable');
           })().catch(() => console.error('CurrencyFied could not process a password reset request.'));
           req.defer?.(work);
           return json(200, { ok: true });
