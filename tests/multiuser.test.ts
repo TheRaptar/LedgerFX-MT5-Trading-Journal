@@ -518,7 +518,7 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
       });
       assert.equal(registered.status, 201);
     }
-    const uploads = [];
+    const uploads: Array<{ path: string; token: string; accountLogin: string }> = [];
     for (const [i, client] of [owners[0], owners[0], owners[1]].entries()) {
       const accountLogin = String(820000 + i), brokerServer = 'Pepperstone-Demo';
       const created = await client.call('POST', '/api/accounts/connect', {
