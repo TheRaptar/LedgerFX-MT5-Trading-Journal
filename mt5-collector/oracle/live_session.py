@@ -31,7 +31,38 @@ def read_only_account(mt5, job: dict) -> bool:
             and Path(terminal.data_path).resolve() == PORTABLE_DIR.resolve()
             and str(acc.login) == str(job["login"])
             and str(acc.server).casefold() == job["server"].casefold()
+            and (not job.get('demoStartup') or acc.trade_mode == 0)
             and acc.trade_allowed is False)
+
+
+def start_terminal(terminal, runtime, marker, job):
+    demo = job.get("demoStartup") is True
+    if demo and (job["server"] != "MetaQuotes-Demo" or not str(job["login"]).isascii()
+                 or not str(job["login"]).isdigit() or not job["password"]
+                 or any(c in job["password"] for c in "\r\n\0")):
+        raise ValueError("Invalid demo startup")
+    startup = Path(r"R:\test.ini") if demo else runtime / "startup.ini"
+    auth = (f"Login={job['login']}\nServer=MetaQuotes-Demo\nPassword={job['password']}\n"
+            if demo else "")
+    try:
+        with startup.open("x", encoding="utf-16") as f:
+            f.write("[Common]\n" + auth + "KeepPrivate=0\nNewsEnable=0\n"
+                    "[Charts]\nMaxBars=1000\n"
+                    "[Experts]\nEnabled=1\nAllowLiveTrading=0\nAllowDllImport=0\nAccount=0\nProfile=0\n"
+                    "[StartUp]\nExpert=CurrencyFiedTradeEvents\n")
+            if demo:
+                f.write("Symbol=EURUSD\nPeriod=M1\n")
+        proc = subprocess.Popen([str(terminal), "/portable", f"/config:{startup}"],
+                                stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for _ in range(140 if demo else 18):
+            if proc.poll() is not None:
+                raise RuntimeError("MT5 exited during startup")
+            if demo and marker.is_file() and marker.stat().st_size == 8:
+                break
+            time.sleep(1)
+    finally:
+        if demo:
+            startup.unlink(missing_ok=True)
 
 
 def main() -> int:
@@ -44,15 +75,6 @@ def main() -> int:
     marker.unlink(missing_ok=True)
     heartbeat = runtime / "healthy"
     heartbeat.unlink(missing_ok=True)
-    startup = runtime / "startup.ini"
-    # The INI contains no password, account number or token.
-    # First chart of the clean prepared profile; do not enable trading or DLLs.
-    startup.write_text(
-        "[Common]\nKeepPrivate=0\nNewsEnable=0\n"
-        "[Charts]\nMaxBars=1000\n"
-        "[Experts]\nEnabled=1\nAllowLiveTrading=0\nAllowDllImport=0\nAccount=0\nProfile=0\n"
-        "[StartUp]\nExpert=CurrencyFiedTradeEvents\n", encoding="utf-16"
-    )
     url = urlsplit(job["pushUrl"])
     if url.scheme != "https" or not url.hostname or url.username or url.password:
         return 2
@@ -62,14 +84,12 @@ def main() -> int:
 
     # Start the EA on startup, then authorize using the official Python bridge.
     # Verify the fresh marker and exact investor account before any ingest.
-    subprocess.Popen([str(terminal), "/portable", f"/config:{startup}"],
-                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    time.sleep(18)
+    start_terminal(terminal, runtime, marker, job)
     os.environ["CF_LIVE_SESSION_TOKEN"] = job.pop("sessionToken")
     password = job.pop("password")
     try:
         if not mt5.initialize(path=str(terminal), portable=True, login=int(job["login"]),
-                              password=password, server=job["server"], timeout=120_000):
+                              password=password, server=job["server"], timeout=75_000 if job.get('demoStartup') else 120_000):
             return 2
         if not read_only_account(mt5, job):
             return 2

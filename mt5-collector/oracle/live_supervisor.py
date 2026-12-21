@@ -123,8 +123,28 @@ class Session:
             return False
 
     def dispose(self):
+        clear_login(self.path)
         stop_prefix(self.path, self.display, self.process)
         shutil.rmtree(self.path)
+
+
+def login_dir(path):
+    return Path("/dev/shm") / ("currencyfied-" + path.name)
+
+
+def clear_login(path):
+    folder = login_dir(path)
+    if folder.exists():
+        shutil.rmtree(folder)
+
+
+def map_login(path):
+    # Never fall back to writing the startup password to the persistent prefix.
+    if subprocess.check_output(["stat", "-f", "-c", "%T", "/dev/shm"]).strip() != b"tmpfs":
+        raise RuntimeError("Demo startup requires tmpfs")
+    folder = login_dir(path)
+    folder.mkdir(mode=0o700)
+    (path / "dosdevices/r:").symlink_to(folder)
 
 
 def prepare_prefix(root, template):
@@ -163,6 +183,11 @@ def launch(api, root, template, display, job, claim_started, *, prepared=None):
         if time.monotonic() - claim_started > 90:
             raise RuntimeError("Exceeded safe lease startup interval")
         payload = dict(job, pushUrl=api.origin + f'/api/worker/live/ingest/{job["storeName"]}/{job["accountId"]}')
+        if job["server"] == "MetaQuotes-Demo" and os.environ.get("CF_DEMO_STARTUP") == "1":
+            map_login(path)
+            payload["demoStartup"] = True
+        else:
+            payload.pop("demoStartup", None)
         process = subprocess.Popen(["wine", r"C:\CurrencyFied\Python\python.exe",
                                     r"C:\CurrencyFied\runner\live_session.py"],
                                    stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -177,6 +202,7 @@ def launch(api, root, template, display, job, claim_started, *, prepared=None):
     except Exception:
         if path.exists():
             # Do NOT release a lease if cleanup fails. Stop admitting accounts.
+            clear_login(path)
             stop_prefix(path, display, process)
             shutil.rmtree(path)
         raise
@@ -207,14 +233,19 @@ def main():
         raise ValueError("Template requires operator validation with a demo account, then credentials removed.")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     root.chmod(0o700)
-    lock = (root / "supervisor.lock").open("w")
-    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    with (root / "supervisor.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return supervise(args, root, template)
+
+
+def supervise(args, root, template):
     token_file = Path(os.environ["CF_LIVE_HOST_TOKEN_FILE"])
     if token_file.stat().st_mode & 0o077:
         raise ValueError("Host token file must be private (0600).")
     api = Api(os.environ["CF_ORIGIN"], token_file.read_text().strip())
     for stale in root.glob("lease-*"):
         if stale.is_dir() and not stale.is_symlink():
+            clear_login(stale)
             stop_prefix(stale, args.display)
             shutil.rmtree(stale)
     sessions = []
@@ -227,7 +258,7 @@ def main():
                 healthy = session.healthy()
                 # Stop before the remote lease expires if renewals cannot be confirmed.
                 expired = now >= session.deadline
-                startup_timeout = now - session.created >= 240 and not healthy
+                startup_timeout = now - session.created >= 360 and not healthy
                 failed = session.process.poll() is not None or expired or startup_timeout
                 if not failed and now >= session.renew_at:
                     try:

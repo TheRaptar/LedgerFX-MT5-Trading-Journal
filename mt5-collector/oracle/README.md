@@ -23,8 +23,17 @@ a refreshed Windows 11 prefix and WINEDLLOVERRIDES=mscoree,mshtml=
 started terminal build 6416 on the Micro. MetaEditor compiled the event
 EA cleanly. Embedded Windows Python 3.12 received a synthetic file change
 through WindowsApiObserver in a disposable clone without a Z: mapping.
-Signed-out initialization still returned -10005. Keep the template
-unvalidated pending a successful demo investor check and end-to-end ingest.
+Signed-out initialization still returned -10005. The
+[Oracle demo test](https://github.com/TheRaptar/LedgerFX-MT5-Trading-Journal/actions/runs/50668973079/attempts/4)
+verified the demo investor identity, fresh eight-byte startup notification,
+and read-only history access. Actual transaction delivery, accepted journal
+ingest, and sustained capacity remain unverified. Keep public activation off.
+
+For isolated demo staging only, CF_DEMO_STARTUP=1 enables the verified
+MetaQuotes-Demo startup sequence. It briefly writes the login configuration
+to a private tmpfs directory. Swap may contain memory pages. The terminal
+does not save the password between connections. All other accounts still use
+the Python bridge without an INI password.
 The host has 952 MiB RAM. Keep capacity at one for testing.
 
 ## Earlier validation on 20 December 2026
@@ -124,8 +133,7 @@ lease, logs in with the Investor password via the MT5 Python bridge, and starts
 the transaction EA automatically. Idle lease heartbeats check process/account
 health, **not** trade history. MT5 deal collection happens on startup, native
 `OnTradeTransaction()` notifications, reconnect and failure catch-up only.
-Scheduled managed sync remains independent; queued users receive scheduled imports
-until a live slot opens. Candle imports stay with scheduled sync.
+Scheduled sync is disabled. Users without a live slot can use manual sync.
 
 ### Staging and operator setup (one time, NOT per customer)
 
@@ -139,7 +147,7 @@ until a live slot opens. Candle imports stay with scheduled sync.
    operator-owned 0600 file on the Oracle host. Do not put it in the repo,
    chat, command-line arguments, or logs.
 2. Run as a dedicated unprivileged Linux operator/service account, on a private
-   Xvfb display (no public VNC or X11). Keep the existing backup jobs intact.
+   Xvfb display (no public VNC or X11). Leave scheduled sync and backups off.
    Prepare a clean **portable** Wine template:
    - MT5 executable: `drive_c/CurrencyFied/MT5/terminal64.exe`
    - x64 Windows Python: `drive_c/CurrencyFied/Python/python.exe`
