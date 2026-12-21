@@ -286,7 +286,7 @@ export function processIngest(
   db: SyncDb,
   account: IngestAccountRow,
   body: unknown,
-  opts: { allowTradingSession?: boolean } = {},
+  opts: { allowTradingSession?: boolean; live?: boolean } = {},
 ): IngestOutcome {
   if (!isObj(body)) return { ok: false, status: 400, error: 'Request body must be a JSON object.' };
 
@@ -311,6 +311,9 @@ export function processIngest(
       status: 409,
       error: `Server mismatch: collector reports "${info.server}" but this account is linked to "${account.broker_server}". Nothing was imported.`,
     };
+  }
+  if (opts.live && (info.tradeAllowed !== false || typeof info.server !== 'string' || !info.server.trim())) {
+    return { ok: false, status: 403, error: 'Live imports require the broker server and a read-only session.' };
   }
   if (info.tradeAllowed === true && !opts.allowTradingSession) {
     return {
@@ -429,11 +432,13 @@ export function processIngest(
     (dealTally.rejected > 0 ? `, ${dealTally.rejected} rows rejected` : '') +
     '.';
 
-  db.prepare('UPDATE mt5_accounts SET last_sync_utc = ?, sync_notice = ? WHERE id = ?').run(
-    new Date().toISOString(),
-    notice,
-    account.id,
-  );
+  // The managed collector includes openPositions only on its final chunk.
+  // An interrupted upload must not advance the time used by the next lease.
+  if (!opts.live || Array.isArray(rawOpen)) {
+    db.prepare('UPDATE mt5_accounts SET last_sync_utc = ?, sync_notice = ? WHERE id = ?').run(
+      new Date().toISOString(), notice, account.id,
+    );
+  }
   appendAuditLog(
     db,
     'COLLECTOR_INGEST',

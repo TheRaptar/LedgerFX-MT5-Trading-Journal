@@ -513,8 +513,18 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     const pathFor = (job: any, action='ingest') => `/api/worker/live/${action}/${job.storeName}/${job.accountId}`;
     assert.equal((await worker('POST',pathFor(b),batchFor(b.login),a.sessionToken)).status,401);
     assert.ok((await worker('POST',pathFor(a),batchFor(a.login,'Pepperstone-Demo',true),a.sessionToken)).status >= 400);
-    assert.equal((await worker('POST',pathFor(a),batchFor(a.login),a.sessionToken)).status,200);
     const owner = [c1,c2,c3][accounts.indexOf(a.accountId)];
+    const incomplete = { ...batchFor(a.login), openPositions: undefined };
+    for (const missing of [{ tradeAllowed: undefined }, { server: undefined }]) {
+      const invalid = { ...incomplete, accountInfo: { ...incomplete.accountInfo, ...missing } };
+      assert.equal((await worker('POST',pathFor(a),invalid,a.sessionToken)).status,403);
+    }
+    assert.equal((await worker('POST',pathFor(a),incomplete,a.sessionToken)).status,200);
+    const partial = (await owner.call('GET','/api/bootstrap')).json.accounts[0];
+    assert.equal(partial.liveSyncState,'starting');
+    assert.equal(partial.lastSyncUtc,null);
+    assert.equal((await worker('POST',pathFor(a),batchFor(a.login),a.sessionToken)).status,200);
+    assert.equal((await owner.call('GET','/api/bootstrap')).json.accounts[0].syncState,'connected');
     const other = [c1,c2,c3][accounts.indexOf(b.accountId)];
     assert.equal((await owner.call('GET','/api/bootstrap')).json.accounts[0].liveSyncState,'active');
     assert.equal((await owner.call('GET','/api/bootstrap')).json.deals.length,2);

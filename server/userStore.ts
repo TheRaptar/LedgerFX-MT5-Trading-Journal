@@ -363,8 +363,15 @@ export const userOps = {
   },
   liveIngest(db: SyncDb, ctx: UserCtx, accountId: string, generation: string, hash: string, candles: boolean, body: unknown) {
     if (!userOps.liveValid(db,ctx,accountId,generation,hash,Date.now())) return { ok: false as const, status: 401, error: 'Live session expired or revoked.' };
-    const result = candles ? userOps.ingestCandles(db,ctx,accountId,body) : userOps.ingest(db,ctx,accountId,body);
-    if (!candles && result.ok) db.prepare('UPDATE mt5_live_sync SET last_import_at=? WHERE account_id=? AND lease_hash=?').run(Date.now(),accountId,hash);
+    if (candles) return userOps.ingestCandles(db,ctx,accountId,body);
+    const result = userOps.ingest(db,ctx,accountId,body,true);
+    if (result.ok && result.result.openPositions !== null) {
+      const now = Date.now();
+      db.prepare('UPDATE mt5_live_sync SET last_import_at=? WHERE account_id=? AND lease_hash=?').run(now,accountId,hash);
+      db.prepare(`UPDATE mt5_accounts SET sync_state='connected', sync_error_code=NULL, sync_error_detail=NULL,
+        consecutive_failures=0, next_sync_due_utc=NULL, last_attempt_utc=? WHERE id=?`)
+        .run(new Date(now).toISOString(),accountId);
+    }
     return result;
   },
 
@@ -452,7 +459,7 @@ export const userOps = {
     return { queue: { action: 'remove' }, serverSuccess: null };
   },
 
-  ingest(db: SyncDb, _ctx: UserCtx, accountId: string, body: unknown) {
+  ingest(db: SyncDb, _ctx: UserCtx, accountId: string, body: unknown, live = false) {
     const account = db
       .prepare('SELECT id, account_login, broker_server, server_time_zone, server_utc_offset_label FROM mt5_accounts WHERE id = ?')
       .get(accountId) as IngestAccountRow | undefined;
@@ -460,7 +467,7 @@ export const userOps = {
     // A trading-enabled session is only acceptable for a Master password the user explicitly consented to.
     const cred = db.prepare('SELECT password_type, consent_at, consent_version FROM mt5_credentials WHERE account_id = ?').get(accountId) as any;
     const allowTradingSession = cred?.password_type === 'master' && Boolean(cred.consent_at) && cred.consent_version === MASTER_CONSENT_VERSION;
-    return processIngest(db, account, body, { allowTradingSession });
+    return processIngest(db, account, body, { allowTradingSession, live });
   },
 
   /** Read-only broker candles pushed by the collector (same worker token as deal ingest). */
