@@ -22,17 +22,43 @@ from ledgerfx_worker import lookback_days_for
 PORTABLE_DIR = Path(r"C:\CurrencyFied\MT5")
 
 
-def read_only_account(mt5, job: dict) -> bool:
+def account_status(mt5, job: dict) -> bool | None:
+    """True for a verified investor, False for mismatch, None for unavailable."""
     acc = mt5.account_info()
     terminal = mt5.terminal_info()
-    return (acc is not None and terminal is not None
-            and terminal.connected is True
-            and bool(getattr(terminal, "data_path", None))
-            and Path(terminal.data_path).resolve() == PORTABLE_DIR.resolve()
-            and str(acc.login) == str(job["login"])
-            and str(acc.server).casefold() == job["server"].casefold()
-            and (not job.get('demoStartup') or acc.trade_mode == 0)
-            and acc.trade_allowed is False)
+    if terminal is not None and (not getattr(terminal, "data_path", None)
+                                 or Path(terminal.data_path).resolve() != PORTABLE_DIR.resolve()):
+        return False
+    if acc is not None and (str(acc.login) != str(job["login"])
+                            or str(acc.server).casefold() != job["server"].casefold()
+                            or (job.get("demoStartup") and acc.trade_mode != 0)
+                            or acc.trade_allowed is not False):
+        return False
+    if acc is None or terminal is None or terminal.connected is not True:
+        return None
+    return True
+
+
+def read_only_account(mt5, job: dict) -> bool:
+    return account_status(mt5, job) is True
+
+
+def reconnect(mt5, terminal, job, sleep=time.sleep) -> bool:
+    # Only reattach to this portable terminal. Never resubmit a password.
+    for attempt in range(3):
+        if attempt:
+            sleep(5)
+        try:
+            if not mt5.initialize(path=str(terminal), portable=True, timeout=15_000):
+                if mt5.last_error()[0] not in (-10001, -10002, -10003, -10005):
+                    return False
+                continue
+            status = account_status(mt5, job)
+            if status is not None:
+                return status
+        finally:
+            mt5.shutdown()
+    return False
 
 
 def start_terminal(terminal, runtime, marker, job):
@@ -104,17 +130,13 @@ def main() -> int:
         if not force and time.monotonic() - checked_at < 20:
             return True
         try:
-            if not mt5.initialize(path=str(terminal), portable=True, timeout=15_000):
-                return False
-            if not read_only_account(mt5, job):
+            if not reconnect(mt5, terminal, job):
                 return False
             heartbeat.touch()
             checked_at = time.monotonic()
             return True
         except Exception:
             return False
-        finally:
-            mt5.shutdown()
 
     # Wait only for the EA's startup/reconnection notification, NOT history.
     deadline = time.monotonic() + 60

@@ -71,6 +71,34 @@ class LiveFleetTests(unittest.TestCase):
                         child.start_terminal("terminal", folder, folder / "signal", dict(data, **changes))
                 self.assertFalse(ini.exists())
 
+    def test_reconnect_retries_only_transient_failures(self):
+        account = SimpleNamespace(login=12345, server="Broker-Demo", trade_allowed=False)
+        info = SimpleNamespace(data_path=str(child.PORTABLE_DIR), connected=True)
+        attempts, pauses, closed = [], [], []
+        def initialize(**kwargs):
+            attempts.append(kwargs)
+            return len(attempts) > 1
+        api = SimpleNamespace(initialize=initialize, last_error=lambda: (-10005, ""),
+                              shutdown=lambda: closed.append(True), account_info=lambda: account,
+                              terminal_info=lambda: info)
+        self.assertTrue(child.reconnect(api, "terminal", job(), pauses.append))
+        self.assertEqual(pauses, [5])
+        self.assertEqual(len(closed), 2)
+        self.assertTrue(all(set(a) == {"path", "portable", "timeout"} for a in attempts))
+        info.connected = False
+        self.assertFalse(child.reconnect(api, "terminal", job(), pauses.append))
+        self.assertEqual(len(closed), 5)
+        self.assertFalse(child.reconnect(api, "terminal", job(login="777"), pauses.append))
+        self.assertEqual(len(closed), 6)
+        account.trade_allowed = True
+        self.assertFalse(child.reconnect(api, "terminal", job(), pauses.append))
+        self.assertEqual(len(closed), 7)
+        api.initialize = lambda **kw: False
+        api.last_error = lambda: (-6, "")
+        self.assertFalse(child.reconnect(api, "terminal", job(), pauses.append))
+        self.assertEqual(len(closed), 8)
+        self.assertEqual(pauses, [5, 5, 5])
+
     def test_session_paths_and_https(self):
         host.validate_job(job())
         with self.assertRaises(ValueError):
