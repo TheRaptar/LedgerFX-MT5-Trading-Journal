@@ -57,7 +57,7 @@ function rotatePassword(db: SyncDb, newPassword: string, event: string, issueCod
   const recoveryCode = issueCode ? newRecoveryCode() : undefined;
   db.prepare('UPDATE user_profile SET password_hash = ?, recovery_hash = ? WHERE id = 1')
     .run(hashPassword(newPassword), recoveryCode ? hashRecovery(recoveryCode) : '');
-  db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset'");
+  db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset' OR purpose GLOB 'reset:*'");
   db.exec('DELETE FROM auth_sessions');
   appendAuditLog(db, event, 'Auth', issueCode ? 'Password reset; recovery code rotated and all sessions ended.' : 'Password reset by email; legacy recovery code revoked and all sessions ended.');
   return recoveryCode ? { recoveryCode } : {};
@@ -181,21 +181,24 @@ export const userOps = {
     return db.transaction(() => {
       if (!db.prepare('SELECT 1 FROM user_profile WHERE id = 1').get()) return false;
       if (purpose === 'reset' ? !canResetByEmail(db) : authMeta(db)?.email_verified === 1) return false;
-      if (db.prepare('SELECT 1 FROM user_auth_tokens WHERE purpose = ? AND expires_at > ?').get(purpose, Date.now())) return false;
-      db.prepare('INSERT OR REPLACE INTO user_auth_tokens (purpose, token_hash, expires_at) VALUES (?, ?, ?)').run(purpose, hash, expires);
+      // The gateway rate-limits requests. Preserve outstanding links on a resend
+      // so another request (or a delivery failure) cannot lock the owner out.
+      // Accept old single-key rows until expiry. New rows have a per-link key.
+      db.prepare('DELETE FROM user_auth_tokens WHERE expires_at <= ?').run(Date.now());
+      db.prepare('INSERT INTO user_auth_tokens (purpose, token_hash, expires_at) VALUES (?, ?, ?)').run(purpose + ':' + hash, hash, expires);
       return true;
     })();
   },
 
   discardAuthToken(db: SyncDb, _ctx: UserCtx, purpose: 'reset' | 'verify', hash: string): void {
-    db.prepare('DELETE FROM user_auth_tokens WHERE purpose = ? AND token_hash = ?').run(purpose, hash);
+    db.prepare('DELETE FROM user_auth_tokens WHERE purpose IN (?, ?) AND token_hash = ?').run(purpose, purpose + ':' + hash, hash);
   },
 
   resetWithEmail(db: SyncDb, _ctx: UserCtx, hash: string, newPassword: string): { ok: true } | null {
     return db.transaction(() => {
-      if (!canResetByEmail(db) || !db.prepare("SELECT 1 FROM user_auth_tokens WHERE purpose = 'reset' AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return null;
+      if (!canResetByEmail(db) || !db.prepare("SELECT 1 FROM user_auth_tokens WHERE (purpose = 'reset' OR purpose GLOB 'reset:*') AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return null;
       db.prepare('INSERT INTO user_auth_meta (id, email_verified) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET email_verified = 1').run();
-      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'verify'");
+      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'verify' OR purpose GLOB 'verify:*'");
       rotatePassword(db, newPassword, 'PASSWORD_RESET_EMAIL', false);
       return { ok: true as const };
     })();
@@ -204,9 +207,9 @@ export const userOps = {
   verifyEmail(db: SyncDb, ctx: UserCtx, hash: string, sessionToken: string, retireCode = false): boolean {
     return db.transaction(() => {
       if (!userOps.verifySession(db, ctx, sessionToken) ||
-          !db.prepare("SELECT 1 FROM user_auth_tokens WHERE purpose = 'verify' AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return false;
+          !db.prepare("SELECT 1 FROM user_auth_tokens WHERE (purpose = 'verify' OR purpose GLOB 'verify:*') AND token_hash = ? AND expires_at > ?").get(hash, Date.now())) return false;
       db.prepare('INSERT INTO user_auth_meta (id, email_verified) VALUES (1, 1) ON CONFLICT(id) DO UPDATE SET email_verified = 1').run();
-      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'verify'");
+      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'verify' OR purpose GLOB 'verify:*'");
       if (retireCode) db.prepare("UPDATE user_profile SET recovery_hash='' WHERE id=1").run();
       return true;
     })();
@@ -216,7 +219,7 @@ export const userOps = {
     return db.transaction(() => {
       if (!userOps.checkLogin(db, ctx, current).ok) return false;
       db.prepare('UPDATE user_profile SET password_hash = ? WHERE id = 1').run(hashPassword(next));
-      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset'");
+      db.exec("DELETE FROM user_auth_tokens WHERE purpose = 'reset' OR purpose GLOB 'reset:*'");
       db.exec('DELETE FROM auth_sessions');
       appendAuditLog(db, 'PASSWORD_CHANGED', 'Auth', 'Password changed; all sessions ended.');
       return true;

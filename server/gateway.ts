@@ -179,26 +179,31 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
   function redirectAuth(result = '', headers: Record<string, string> = {}): GatewayResponse {
     return json(303, {}, { Location: '/' + result, 'Referrer-Policy': 'no-referrer', ...headers });
   }
-  function emailWork(req: GatewayRequest, purpose: EmailPurpose, email: string, store: string): Promise<void> {
-    if (!emailConfig || !appOrigin || !req.secure) return Promise.resolve();
+  function emailWork(req: GatewayRequest, purpose: EmailPurpose, email: string, store: string): Promise<boolean> {
+    if (!emailConfig || !appOrigin || !req.secure) return Promise.resolve(false);
     const token = emailToken(purpose, store);
     const hash = digest(token);
     const url = new URL(appOrigin);
     url.hash = `${purpose === 'reset' ? 'reset' : 'verify-email'}=${token}`;
     return (async () => {
-      if (!await host.user(store, 'issueAuthToken', purpose, hash, Date.now() + (purpose === 'reset' ? 20 * 60_000 : HOUR))) return;
+      if (!await host.user(store, 'issueAuthToken', purpose, hash, Date.now() + (purpose === 'reset' ? 20 * 60_000 : HOUR))) return false;
       try {
         if (purpose === 'reset') await sendResetEmail(emailConfig, email, url, doFetch);
         else await sendVerificationEmail(emailConfig, email, url, doFetch);
+        return true;
       } catch {
         await host.user(store, 'discardAuthToken', purpose, hash);
         // Do not put user identifiers, links, or provider error bodies in logs.
         console.error('CurrencyFied could not deliver an authentication email.');
+        return false;
       }
-    })().catch(() => console.error('CurrencyFied could not process an authentication email.'));
+    })().catch(() => {
+      console.error('CurrencyFied could not process an authentication email.');
+      return false;
+    });
   }
   const enqueueEmail = (req: GatewayRequest, purpose: EmailPurpose, email: string, store: string) => {
-    const work = emailWork(req, purpose, email, store);
+    const work = emailWork(req, purpose, email, store).then(() => {});
     req.defer?.(work);
   };
 
@@ -676,7 +681,11 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           if (!emailConfig || !req.secure) return json(503, { error: 'Email verification is not configured.' });
           const p = cookie ? await host.user(cookie.storeName, 'verifySession', cookie.token) : null;
           if (!p || !cookie) return json(401, { error: 'Sign in again to verify your email.' });
-          if (!p.emailVerified && await rate('verify-email', cookie.storeName, 5)) enqueueEmail(req, 'verify', p.email, cookie.storeName);
+          if (!p.emailVerified) {
+            if (!await rate('verify-email', cookie.storeName, 5)) return json(429, { error: 'Too many verification requests. Try again later.' });
+            if (!await emailWork(req, 'verify', p.email, cookie.storeName))
+              return json(502, { error: 'We could not send your verification email. Please try again later.' });
+          }
           return json(200, { ok: true });
         }
         if (req.method === 'POST' && action === 'verify-email') {

@@ -219,7 +219,7 @@ function SignupPasswordField({ id, label, value, onChange, visible, onToggle, hi
 
 const OAUTH_ERRORS: Readonly<Record<string, string>> = {
   provider_unavailable: 'This sign-in provider is not available right now.',
-  provider_failed: 'Could not continue with that sign-in provider. Try again.',
+  provider_failed: 'Sign-in did not finish. Allow cookies for this site and try again in the same browser. If you registered by email, use your password.',
   account_not_found: 'No account is connected to this sign-in provider. To create one, choose Create an account.',
   email_in_use: 'There is already an account with that email. Use its original sign-in method.',
   registration_closed: 'Sign-ups are closed on this server.',

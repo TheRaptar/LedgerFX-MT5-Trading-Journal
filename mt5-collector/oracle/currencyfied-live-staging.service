@@ -15,7 +15,10 @@ Environment=PATH=/opt/currencyfied-live/pkg/opt/wine-staging/bin:/usr/bin:/bin
 Environment=CF_DEMO_STARTUP=1
 EnvironmentFile=/etc/currencyfied-live/staging.env
 LoadCredential=host-token:/etc/currencyfied-live/host-token
-Environment=CF_LIVE_HOST_TOKEN_FILE=%d/host-token
+RuntimeDirectory=currencyfied-live
+RuntimeDirectoryMode=0700
+ExecStartPre=/bin/sh -ec 'install -m 0600 "$$CREDENTIALS_DIRECTORY/host-token" /run/currencyfied-live/host-token'
+Environment=CF_LIVE_HOST_TOKEN_FILE=/run/currencyfied-live/host-token
 ExecStart=/usr/bin/xvfb-run -a -s "-screen 0 1024x768x24 -nolisten tcp" /bin/sh -ec 'exec /usr/bin/python3 -B oracle/live_supervisor.py --template /opt/currencyfied-live/template --state /var/lib/currencyfied-live/sessions --display "$$DISPLAY" --capacity 1'
 Restart=on-failure
 RestartSec=45

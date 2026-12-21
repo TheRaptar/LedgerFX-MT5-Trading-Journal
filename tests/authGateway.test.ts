@@ -182,8 +182,12 @@ async function main() {
     assert.equal(pendingData.status,403);
     assert.equal((await direct('recover',{email:pendingEmail,recoveryCode:'AAAA-AAAA-AAAA-AAAA',newPassword})).status,410);
     const pendingVerifyToken = tokenFromMail('Verify your CurrencyFied email');
+    assert.equal((await direct('request-email-verification',{},pending.cookie)).status,200);
+    const resent = tokenFromMail('Verify your CurrencyFied email');
+    assert.notEqual(resent, pendingVerifyToken);
     assert.equal((await direct('verify-email',{token:pendingVerifyToken},pending.cookie)).status,200);
     assert.equal((await direct('status',undefined,pending.cookie)).json.user.emailVerificationRequired,false);
+    assert.equal((await direct('verify-email',{token:resent},pending.cookie)).status,400);
     assert.equal((await fetch(base+'/api/bootstrap',{headers:{cookie:pending.cookie!}})).status,200);
     // A new empty password-only account can prove mailbox ownership by resetting if
     // the password was forgotten before verification. Old unverified journals cannot.
@@ -192,8 +196,12 @@ async function main() {
     assert.equal(empty.status,201);
     assert.equal((await direct('forgot-password',{email:emptyEmail})).status,200);
     const emptyToken = tokenFromMail('Reset your CurrencyFied password');
+    await direct('forgot-password',{email:emptyEmail});
+    const otherReset = tokenFromMail('Reset your CurrencyFied password');
+    assert.notEqual(emptyToken, otherReset);
     const emptyReset = await direct('reset-password',{token:emptyToken,newPassword});
     assert.deepEqual(emptyReset.json,{ok:true});
+    assert.equal((await direct('reset-password',{token:otherReset,newPassword:password})).status,400);
     const emptyLogin = await direct('login',{email:emptyEmail,password:newPassword});
     assert.equal(emptyLogin.status,200);
     assert.equal((await direct('status',undefined,emptyLogin.cookie)).json.user.emailVerified,true);

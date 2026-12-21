@@ -66,7 +66,7 @@ export function VerifyEmailPrompt({ email, onSignOut, onRefresh, emailEnabled }:
     setBusy(true); setError(''); setNotice('');
     try {
       await api.requestEmailVerification();
-      setNotice('Check your inbox and spam folder for the verification link. If a link is already active, use that link.');
+      setNotice('Check your inbox and spam folder. The verification link expires in one hour.');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not request a verification email.');
     } finally { setBusy(false); }
