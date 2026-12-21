@@ -68,7 +68,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
               {account.liveSyncRequested ? 'Turn off' : 'Enable'}
             </button>
           </div>
-          <p className="text-slate-500 dark:text-slate-400">Uses your stored investor login on a shared server. Accounts take turns when capacity is full. Each session catches up on missed trades, then listens for updates.</p>
+          <p className="text-slate-500 dark:text-slate-400">Uses your stored investor login on our servers. You can turn off your PC. Two accounts can connect at once across CurrencyFied. When both slots are busy, accounts take turns and catch up on missed trades when they reconnect.</p>
           {account.liveSyncLastImportUtc && <p>Last live import: {when(account.liveSyncLastImportUtc)}</p>}
         </div>
       )}

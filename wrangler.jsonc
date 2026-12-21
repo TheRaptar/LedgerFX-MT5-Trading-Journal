@@ -32,7 +32,7 @@
     "EMAIL_ONLY_RECOVERY_ENABLED": "when-configured",
     "LEDGERFX_MULTIUSER": "1",
     "LIVE_SYNC_ENABLED": "true",
-    "LIVE_SYNC_MAX_SESSIONS": "1",
+    "LIVE_SYNC_MAX_SESSIONS": "2",
     "LEDGERFX_LEGACY_STORE": "primary"
   },
   "observability": { "enabled": true }
