@@ -189,15 +189,15 @@ export const registryOps = {
       db.prepare("DELETE FROM live_sync_queue WHERE generation = '' AND expires_at <= ?").run(now);
       const active = Number((db.prepare('SELECT COUNT(*) AS n FROM live_sync_queue WHERE expires_at > ?').get(now) as any).n);
       if (active >= Math.min(4, Math.max(1, capacity))) return null;
-      // Prefer older requests. Limit each tenant to one simultaneous session while the pilot runs.
+      // Oldest eligible account first. Prefer a tenant without another running account on ties.
       const row = db.prepare(`SELECT q.store_name,q.account_id,q.generation FROM live_sync_queue q
         JOIN users u ON u.store_name=q.store_name WHERE q.generation <> '' AND q.available_at <= ?
-        AND q.expires_at <= ? AND NOT EXISTS (SELECT 1 FROM live_sync_queue a
-          WHERE a.store_name=q.store_name AND a.expires_at > ?)
-        ORDER BY q.available_at, q.store_name, q.account_id LIMIT 1`).get(now, now, now) as any;
+        AND q.expires_at <= ?
+        ORDER BY q.available_at, EXISTS (SELECT 1 FROM live_sync_queue a
+          WHERE a.store_name=q.store_name AND a.expires_at > ?), q.store_name, q.account_id LIMIT 1`).get(now, now, now) as any;
       if (!row) return null;
-      db.prepare('UPDATE live_sync_queue SET lease_hash=?, expires_at=? WHERE store_name=? AND account_id=?')
-        .run(hash, expires, row.store_name, row.account_id);
+      db.prepare('UPDATE live_sync_queue SET lease_hash=?, expires_at=?, available_at=? WHERE store_name=? AND account_id=?')
+        .run(hash, expires, now, row.store_name, row.account_id);
       return { storeName: String(row.store_name), accountId: String(row.account_id), generation: String(row.generation) };
     })();
   },
@@ -208,6 +208,14 @@ export const registryOps = {
   },
   liveRenew(db: SyncDb, store: string, account: string, hash: string, generation: string, now: number, expires: number): boolean {
     if (registryOps.liveCheck(db, store, account, hash, now) !== generation) return false;
+    // For a held lease available_at is the admission time. Yield only when someone
+    // is waiting. Keep the physical slot reserved until teardown or expiry.
+    const waiting = db.prepare(`SELECT 1 FROM live_sync_queue current
+      WHERE current.store_name=? AND current.account_id=? AND current.available_at<=?
+      AND EXISTS (SELECT 1 FROM live_sync_queue q JOIN users u ON u.store_name=q.store_name
+        WHERE q.generation<>'' AND q.available_at<=? AND q.expires_at<=?)`)
+      .get(store, account, now - 15 * 60_000, now, now);
+    if (waiting) return false;
     db.prepare('UPDATE live_sync_queue SET expires_at=? WHERE store_name=? AND account_id=? AND lease_hash=?')
       .run(expires, store, account, hash);
     return true;

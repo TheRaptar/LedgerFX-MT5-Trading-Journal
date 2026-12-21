@@ -609,10 +609,12 @@ export function createGateway(host: GatewayHost, cfg: GatewayConfig) {
           return json(403, { error: 'Request must come from the app.' });
         }
         if (req.method === 'POST' && action === 'live-sync' && segs.length === 3) {
-          if (!cookie || !await host.user(cookie.storeName,'verifySession',cookie.token)) return json(401,{error:'Please sign in again.'});
+          const profile = cookie && await host.user(cookie.storeName,'verifySession',cookie.token);
+          if (!cookie || !profile) return json(401,{error:'Please sign in again.'});
+          if (profile.emailVerificationRequired) return json(403,{error:'Verify your email first.'});
           const b = req.body ?? {};
           if (typeof b.accountId !== 'string' || !ACCOUNT_RE.test(b.accountId) || typeof b.enabled !== 'boolean') return json(400,{error:'Account ID and enabled are required.'});
-          if (b.enabled && !liveHostToken) return json(503,{error:'Live-sync pilot is not enabled yet. Scheduled sync remains available.'});
+          if (b.enabled && !liveHostToken) return json(503,{error:'Automatic sync is unavailable. Use Sync now.'});
           const result = await host.user(cookie.storeName,'setLiveSync',b.accountId,b.enabled);
           if (!result) return json(400,{error:'Live sync requires a stored Investor password.'});
           await host.registry('liveRequest',cookie.storeName,b.accountId,result.generation);

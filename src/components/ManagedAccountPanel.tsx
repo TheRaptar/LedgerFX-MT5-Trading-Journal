@@ -56,7 +56,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
         <div className="rounded-lg border border-slate-200 dark:border-slate-800 p-3 space-y-2">
           <div className="flex justify-between items-center gap-3">
             <div>
-              <div className="font-semibold">Near-real-time sync</div>
+              <div className="font-semibold">Automatic MT5 sync</div>
               <div className="text-slate-500 dark:text-slate-400">
                 {account.liveSyncState === 'active' ? 'Live session connected' :
                   account.liveSyncState === 'starting' ? 'Connecting to MT5' :
@@ -68,7 +68,7 @@ export function ManagedAccountPanel({ account, masterConsent, onPayload }: Props
               {account.liveSyncRequested ? 'Turn off' : 'Enable'}
             </button>
           </div>
-          <p className="text-slate-500 dark:text-slate-400">Read-only, server-managed MT5. No download needed. Use Sync now if a live slot is unavailable.</p>
+          <p className="text-slate-500 dark:text-slate-400">Uses your stored investor login on a shared server. Accounts take turns when capacity is full. Each session catches up on missed trades, then listens for updates.</p>
           {account.liveSyncLastImportUtc && <p>Last live import: {when(account.liveSyncLastImportUtc)}</p>}
         </div>
       )}

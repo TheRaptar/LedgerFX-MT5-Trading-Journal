@@ -308,7 +308,7 @@ export function registerRoutes(app: AppLike): void {
                 (SELECT COUNT(*) FROM mt5_open_positions p WHERE p.account_id = a.id) AS oc,
                 (SELECT COALESCE(SUM(p.ticket), 0) FROM mt5_open_positions p WHERE p.account_id = a.id) AS ot
           , (SELECT CASE WHEN l.expires_at <= ? THEN 'waiting'
-                      WHEN l.last_import_at IS NULL THEN 'starting' ELSE 'active' END
+                      WHEN l.last_import_at IS NULL THEN 'starting' ELSE 'active-' || l.last_import_at END
                    FROM mt5_live_sync l WHERE l.account_id=a.id) AS live
          FROM mt5_accounts a ORDER BY a.id`,
       )

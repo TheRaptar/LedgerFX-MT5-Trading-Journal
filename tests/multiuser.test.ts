@@ -26,7 +26,7 @@ import { createNodeHost, configFromEnv, expressMultiUser } from '../server/hostN
 import { registerRoutes, securityHeaders } from '../server/routes.ts';
 import type { AppLike } from '../server/web.ts';
 import { credentialAad, openSecret, sealSecret } from '../server/vault.ts';
-import { registryOps } from '../server/registry.ts';
+import { initRegistrySchema, registryOps } from '../server/registry.ts';
 import { createGateway } from '../server/gateway.ts';
 import { openDatabase } from '../server/dbNode.ts';
 import { hashPassword } from '../server/crypto.ts';
@@ -458,6 +458,35 @@ const batchFor = (login: string, server = 'Pepperstone-Demo', tradeAllowed = fal
     assert.equal((await dave.call('POST', `/api/accounts/${daveAcc}/sync-now`)).status, 200);
     const claim2 = await worker('POST', '/api/worker/claim', { max: 50 });
     assert.equal(claim2.json.jobs.find((j: any) => j.storeName === daveEntry.storeName)?.password, 'dave-investor-pw');
+  });
+
+  await test('live fleet rotates one busy slot and independently admits multiple accounts', async () => {
+    const db = openDatabase(':memory:');
+    initRegistrySchema(db);
+    for (const id of ['alice', 'bob']) {
+      db.prepare('INSERT INTO users VALUES (?,?,?,?)').run(id + '@example.test', id, id, 'today');
+    }
+    registryOps.liveRequest(db, 'alice', 'a', 'gen-a');
+    const start = Date.now() + 100;
+    const claim = (hash:string, t:number, capacity=1) => registryOps.liveClaim(db, hash, capacity, t, t + 180_000);
+    assert.equal(claim('one', start)?.accountId, 'a');
+    for (let minute=1; minute<=15; minute++) {
+      const now = start + minute*60_000;
+      assert.equal(registryOps.liveRenew(db,'alice','a','one','gen-a',now,now+180_000),true);
+    }
+    registryOps.liveRequest(db,'bob','b','gen-b');
+    const later = start + 16*60_000;
+    assert.equal(registryOps.liveRenew(db,'alice','a','one','gen-a',later,later+180_000),false);
+    assert.equal(claim('early',later),null);
+    registryOps.liveRelease(db,'alice','a','one',later);
+    assert.equal(claim('two',later)?.accountId,'b');
+    assert.equal(registryOps.liveCheck(db,'alice','a','one',later),null);
+    registryOps.liveRequest(db,'alice','c','gen-c');
+    assert.equal(claim('three',later,2)?.accountId,'c');
+    assert.equal(claim('four',later,2),null);
+    const reclaimed = ['five','six','seven'].map(h => claim(h,later+300_000,3)?.accountId);
+    assert.deepEqual(reclaimed.sort(), ['a','b','c']);
+    assert.equal(claim('eight',later+300_000,4),null);
   });
 
   await test('live fleet: two tenants, scoped leases, cap, real tenant ingest, revocation and scheduled fallback', async () => {

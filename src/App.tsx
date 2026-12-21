@@ -251,13 +251,18 @@ export default function App() {
       if (stopped || document.visibilityState !== 'visible' || syncingAll || syncingAccountId) return;
       try {
         if (hasPendingManagedSync) {
-          setData(await api.bootstrap());
+          const next = await api.bootstrap();
+          if (!stopped) setData(next);
           return;
         }
         const { pulse } = await api.syncPulse();
-        const changed = pulseRef.current !== null && pulseRef.current !== pulse;
+        if (stopped) return;
+        const changed = pulseRef.current !== pulse;
         pulseRef.current = pulse;
-        if (changed) setData(await api.bootstrap());
+        if (changed) {
+          const next = await api.bootstrap();
+          if (!stopped) setData(next);
+        }
       } catch {
         /* offline or signed out: the next tick tries again */
       }
