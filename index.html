@@ -24,9 +24,305 @@
       href="https://fonts.googleapis.com/css2?family=Hanken+Grotesk:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&family=Sora:wght@500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+#currencyfied-loader { color-scheme: dark; --purple:#763BB0; --background:#0B0910; }
+#currencyfied-loader, #currencyfied-loader * { box-sizing:border-box; }
+#currencyfied-loader { position:fixed; inset:0; z-index:9999; display:grid; place-items:center; background:var(--background); opacity:1; transition:opacity .28s ease; }
+#currencyfied-loader.loaded { opacity:0; pointer-events:none; }
+#currencyfied-loader .symbol { width:72px; height:72px; display:block; overflow:visible; color:var(--purple); filter:drop-shadow(0 0 5px #763BB035); }
+#currencyfied-loader .arms { transform-origin:36px 36px; animation:currencyfied-loader-sweep 2s infinite; }
+#currencyfied-loader .arm { stroke:currentColor; stroke-width:8; stroke-linecap:butt; }
+#currencyfied-loader .ring { fill:none; stroke:currentColor; stroke-width:8.5; stroke-dasharray:100; stroke-dashoffset:100; animation:currencyfied-loader-draw 2s infinite; }
+#currencyfied-loader .center { fill:currentColor; transform-origin:36px 36px; animation:currencyfied-loader-pop 2s infinite; }
+#currencyfied-loader .ripple { fill:none; stroke:currentColor; stroke-width:1; transform-origin:36px 36px; opacity:0; animation:currencyfied-loader-ripple 2s infinite; }
+@keyframes currencyfied-loader-draw {
+  0% { stroke-dashoffset:100; }
+  27%,78% { stroke-dashoffset:0; }
+  100% { stroke-dashoffset:-100; }
+}
+@keyframes currencyfied-loader-sweep {
+  0%,22% { transform:rotate(-180deg); opacity:0; }
+  30% { opacity:1; }
+  51%,78% { transform:rotate(0deg); opacity:1; }
+  100% { transform:rotate(180deg); opacity:0; }
+}
+@keyframes currencyfied-loader-pop {
+  0%,49% { transform:scale(.65); opacity:0; }
+  56% { transform:scale(1.12); opacity:1; }
+  62%,78% { transform:scale(1); opacity:1; }
+  100% { transform:scale(.85); opacity:0; }
+}
+@keyframes currencyfied-loader-ripple {
+  0%,51% { transform:scale(.4); opacity:0; }
+  55% { transform:scale(.65); opacity:.55; }
+  69%,100% { transform:scale(1.65); opacity:0; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #currencyfied-loader .arms, #currencyfied-loader .ring, #currencyfied-loader .center { animation:none; opacity:1; }
+  #currencyfied-loader .arms, #currencyfied-loader .center { transform:none; }
+  #currencyfied-loader .ring { stroke-dashoffset:0; }
+  #currencyfied-loader .ripple { animation:none; opacity:0; }
+  #currencyfied-loader { transition:none; }
+}
+
+/* Canvas is a self-contained orthographic rendering, not a rotating flat image. */
+#currencyfied-loader .dotted-earth {
+  grid-area:1/1;
+  width:260px;
+  height:260px;
+  display:block;
+  pointer-events:none;
+}
+#currencyfied-loader .symbol { grid-area:1/1; position:relative; }
+@media (max-width:600px) { #currencyfied-loader .dotted-earth { width:200px; height:200px; } }
+    </style>
   </head>
   <body class="bg-slate-50 text-slate-900 dark:bg-slate-950 dark:text-slate-100 antialiased">
+<div id="currencyfied-loader" role="status" aria-label="Loading">
+    <canvas class="dotted-earth" id="currencyfied-earth" width="520" height="520" aria-hidden="true"></canvas>
+    <svg class="symbol" viewBox="0 0 72 72" aria-hidden="true">
+      <circle class="ripple" cx="36" cy="36" r="24"/>
+      <g class="arms" fill="none">
+        <path class="arm" d="M22.741748 22.741748 L9.5 9.5"/>
+        <path class="arm" d="M49.258252 22.741748 L62.5 9.5"/>
+        <path class="arm" d="M22.741748 49.258252 L9.5 62.5"/>
+        <path class="arm" d="M49.258252 49.258252 L62.5 62.5"/>
+      </g>
+      <circle class="ring" cx="36" cy="36" r="18.75" pathLength="100" transform="rotate(-90 36 36)"/>
+    </svg>
+</div>
     <div id="root"></div>
+    <script>
+// Dismiss on the real first application-ready event, rather than the browser load event.
+(() => {
+  const loader = document.getElementById('currencyfied-loader');
+  function dismiss() {
+    window.clearTimeout(failSafe);
+    if (!loader.isConnected || loader.classList.contains('loaded')) return;
+    loader.classList.add('loaded');
+    loader.setAttribute('aria-hidden','true');
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) { loader.remove(); return; }
+    loader.addEventListener('transitionend', () => loader.remove(), { once:true });
+    setTimeout(() => loader.remove(), 350);
+  }
+  // Fail open on a stalled or failed app startup; never impose a minimum display time.
+  const failSafe = window.setTimeout(dismiss, 30000);
+  document.addEventListener('currencyfied:ready', dismiss, { once:true });
+})();
+</script>
+    <script>
+(() => {
+  'use strict';
+  const canvas = document.getElementById('currencyfied-earth');
+  const loader = document.getElementById('currencyfied-loader');
+  const ctx = canvas.getContext('2d', { alpha: true });
+  if (!ctx) return; // The untouched SVG symbol still works without Canvas.
+  const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  const TAU = Math.PI * 2, DEG = Math.PI / 180;
+  const clamp = (x,a=0,b=1) => Math.max(a,Math.min(b,x));
+  const smooth = x => { x=clamp(x); return x*x*(3-2*x); };
+  // Natural Earth 1:110m public-domain land polygons, sampled on staggered
+  // geographic latitude rings at 1.25 degree spacing. Every bit says land/water.
+  // Source: https://github.com/nvkelso/natural-earth-vector/blob/master/geojson/ne_110m_land.geojson
+  // Source blob: 04811d72fff2701ec67587e30ad8942675b511e3
+  // No external assets, network requests, or geographic libraries are required.
+  const LAND_ROWS = 144;
+  const LAND_BITS = '////////4///P/79/3/4v///f+B/4///H+j/kP///wf+P+D///8fwP8H8P///38A//8A/v///z8AgPgH4P////8PAAASBuD//////wEAAEABwP//////BwAAAAwAwP9//v//AAAAACAAAAD+z///DwAAAAAIAAAA4I///wcAAAAAAAIAAADAAEL3BQAAAAAAEAAAAAAAAAgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAIABAAAAAAAAAAAAAAAAAAAAAAAAAIACAAAAAAAAAAAAAAAAAAAAAAAAAADgMQAAAAAAAAAAAAAAAAAAAAAAAAAAAAcAAAAAAAAAAAAAAAAAAAAAAAAAAAAAHgAAAAAAAAAAEAAAAAAAAAAAAAAAAADABwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADwAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwAMAAAAAAAAAAAAAAAAAAABgAAAAAAAAAAA8AAAAAAAAAAAAAAAAAAAAADAAAAAAAAAAAB8AAAAAAAAAAAAAAAAAAAABwAAAAAAAAAAA+AEAAAAAAAAAAAAAAAAAAMAAYAAAAAAAAAAA+AMAAAAAAAAAAAAAAAAAAAAAAAUAAAAAAAAAAH8AAAAAAAAAAAAAAAAAAAAAAAAGAAAAAAAAAID/AQAAAAAAAAAAAAAAAAAAwAcAMAAAAAAAAAAA8D8AAAAAAAAAAAAAAAAAAADwAwAAAAAAAAAAAAD4HwAAAAAAAAAAAAAAAAAAAPAPAAAAAAAAAAAAAID/BwAAAAAACAAAAAAAAAAYAP8DAAAAAAAAAAAAAMD/AwAAAAAA/AAAAAAAAAD4Af8HAAAAAAAAAAAAAAD/PwAAAAAA4B8AAAAAAAAA//j/AQAAAAAAAAAAAADA/w8AAAAAAPgPAAAAAAAAwP///wAAAAAAAAAAAAAAgP8/AAAAAADgfwAAAAAAAAD+//8PAAAAAAAAAAAAAAD4/wcAAAAAAP8PAAAAAAAAwP///wEAAAAAAAAAAAAAAPz/AwAAAAAA/w8AAAAAAADA////AwAAAAAAAAAAAAAA8P8PAAAAAAD8fwAAAAAAAAD+//8fAAAAAAAAAAAAAAAA/v8DAAAAAID/P3AAAAAAAID///8HAAAAAAAAAAAAAAAA//8HAAAAAMD/P3AAAAAAAID///8HAAAAAAAAAAAAAAAA/P//AAAAAAD//8ADAAAAAAD4//8fAAIAAAAAAAAAAAAA4P//DwAAAADw/w84AAAAAAAA/P//AyAAAAAAAAAAAAAAAPD//wcAAAAA+P8POAAAAAAAAOD//wEAAAAAAAAAAAAAAADw//8PAAAAAPj/P/AAAAAAAACA//8BAAACAAAAAAAAAAAAwP///wAAAADA//+HDwAAAAAAAPD/HAAAQAAAAAAAAAAAAAD///8PAAAAAPj//+EAAAAAAAAA/scBAAAAAAAAAAAAAAAA4P///wMAAAAA/v//YAAAAAAAAAD2QQAAAAAAAAAAAAAAAAD4////AQAAAAD+/38gAAAAAAAAAPBhAAAAAAAAAAAAAAAAAPD///8HAAAAAPj//wAAAAAAAAAAAAEBAAAAAAAAAAAAAAAA4P///z8AAAAA4P//AwAAAAAAAAAAAAABAAAAAAAAAAAAAAAA/v///wcAAAAA/v8/AAAAAAAAAAABAAwQAAAAAAAAAAAAAADw////fwAAAADg//8DAAAAAAAAPAAAzwABAAAAAAAAAAAAAAD+////HwAAAAD4//8AAAAAAADwAwCAHwAAAAAAAAAAAAAAAMD/////AwAAAAD//x8AAAAAAAAEAADgZwAAAAAAAAAAAAAAAOD/////AAAAAID//z8AAAAAAAADoAD8AwAAAAAAAAAAAAAAAOD///8fAAAAAOD//x8AAAAAAMDDU5h9QAAAAAAAAAAAAAAAAOD///8DAAAAAOD//z8AAAAAAMDBZ4AZAAAAAAAAAAAAAAAAAOD//z8AAAAAAPD//38AAAAAAODwB4gAAAAAAAAAAAAAAAAAAOD//x8AAAAAAOD///8AAAAAAODgzwkAAAAAAAAAAAAAAAAAAMD//x8AAAAAAOD///8BAAAAAPDABwAAAAAAAAAAAAAAAAAAAID//x8AAAAAAOD///8HAAAAAJgABwAAAAAAAAAAAAAAAAAAAID//wcAAABAAPr///8HAAAAAGaABwAAAAAAAAAAAAAAAAAAAMD//wEAAADwD/////8HAAAAADAABwAAAAAAAAAAAAAAAAAAAPD/DwAAAAD+//////8BAAAGAAIAMAAAAAAAAAAAAAAAAAAAgPz/AQAAAMD///////8AAKABQAAADgAAAAAAAAAAAAAAAAAAJPcPAAAAAP7//////w8AAAsAgAACAAAAAAAAAAAAAAAAAAAg4GMAAAAA8P//////9wAAcAAgHgAAAAAAAAAAAAAAAAAAAMAAAgAAAADg//////8PAADgAYD8AAIAAAAAAAAAAAAAAAAAAAcAAAAAAMD//////38AAMADAP0BCgAAAAAAAAAAAAAAAAD4AwAAAAAA4P//////9wEA8AHAfwABAAAAAAAAAAAAAAAAAP4AAAAAAADw/////3/8AQB8APAfYAAAAAAAAAAAAAAAAAD/AQAAAAAAAP//////xz8A4A9gfwAGAAAAAAAAAAAAAAAA/B8gIAAAAADw/////z//DwD/AP8BMAAAAAAAAAAIAAAAAPxwAAwAAAAA4P////8f/x8A/wH/GQAAAAAAAAAAAAAAAAD+YMAAAAAAAPD/////z/8PgP/D/wAAAAAAAAAAAAAAAADADwAGAAAAAAD///////7/Af8//v8AAAAAAAAAAAAAAAAAfgAEAAAAAAD4//////H/A/z///+fAAAAAAAAAAAAAAAAfwAgAAAAAAD4//////5ngP////9PAAAAAAAAAAAAAADkHwACAAAAAAD+////z//B//////8DAAAAAAAAAAAAALD/AAgAAAAAAPD///+//9H//////wcAAAAAAAAAAAAAoP8BGAAAAAAA4P///////P//////BwAAAAAAAAAAAAD6fwQBAAAAAAD8/////+f//////38AAAAAAAAAAAAAyP//BwAAAAAA4P///v////////9/AAAAAAAAAAAAAPz//wMAAAAAAPj/jwP+////////DwQAAAAAAAAAAMD///8AAAAAAID/HwDg////////PxAAAAAAAAAAAOD///8BAAAAAAD/BwDw////////B2gAAAAAAAAAAPz//38AAAAAAAD/AAD///////8/GA4AAAAAAAAA/P//fwAAAAAAcHBC/P/8/////z+GAwAAAAAAAID///8/AAAAAIAfQMz/j/////9/MCAAAAAAAAAA/v//fwAAAAAAH4jM/8//////fwgQAAAAAAAAgP///z8AAAAAwAex4f/5//////8DAQAAAAAAAP7///8BAAAAwB+dj/D4//////9AAAAAAAAAgP///z8AAAAA/MH+gOf//////y8OAAAAAAAA/////wIAAADAP3/g8///////HwEAAAAAAMD/////AQAAAPz7bz/+//////8AAAAAAADA////fxAAAAD//7/f//////+fAAAAAAAA/P//f+MAAAD8//////////9/AQAAAAAA////fzIAAAD8//////////8XAAAAAADw////PwAAAOL//////////xcAAAAAAP7///4PAADo/f////////9/IAAAAAD9///9HwAA0Pz/////////HxgAAADg///vfwAAQEP+////////AxgAgADw///hHwAAYCD8//////8/wAEABOD//8EfAABgaP7//////w9wAAAB/P8H/AAAAKHj//////8/YADggf//AQcAAAB8/v//////bwKAr///BxxAAAB8////////Hwf4//9/YIADAPD9////////D/D//3/A4AAAvP/////////E////6vCAAbz////////v////D48PDuDe//////9//v//x/EDAP719////z/8/4l3+AMAf/3/////4O+97fgPAA/Y////HxjA04f/ADCA////AAD4evAPAIDo/2MAAHDN4A8AQPBfAACAAMA/AEDgAwAAQBr8AwACDwIAAOc/EAAQAACA9B8MAAEAAMwfAiAAAOD/AEEAAPgHAAAAkAEAAAAAAAAAAAAAAAA=';
+  const bits = atob(LAND_BITS);
+  const land = [];
+  let bit = 0;
+  function unit(lat, lon) {
+    const a = lat*DEG, b = lon*DEG, q = Math.cos(a);
+    return [q*Math.sin(b), Math.sin(a), q*Math.cos(b)];
+  }
+  for(let row=0;row<LAND_ROWS;row++){
+    const step=180/LAND_ROWS;
+    const lat=-90+(row+.5)*step;
+    const n=Math.max(1,Math.round(360*Math.cos(lat*DEG)/step));
+    for(let j=0;j<n;j++,bit++){
+      if((bits.charCodeAt(bit>>3)>>(bit&7))&1){
+        land.push(unit(lat,-180+360*(j+(row%2)*.5)/n));
+      }
+    }
+  }
+
+  // Approximate city-center coordinates (latitude, longitude), not visual offsets.
+  const cities = [
+    ['Mumbai',19.0760,72.8777],
+    ['London',51.5074,-0.1278],
+    ['New York',40.7128,-74.0060],
+    ['Tokyo',35.6762,139.6503],
+    ['Singapore',1.3521,103.8198]
+  ].map(([name,lat,lon])=>({name,v:unit(lat,lon)}));
+
+  // Spherical interpolation: the shortest great-circle route lies on the globe.
+  function route(a,b) {
+    const angle=Math.acos(clamp(a[0]*b[0]+a[1]*b[1]+a[2]*b[2],-1,1));
+    const den=Math.sin(angle);
+    return Array.from({length:65},(_,i)=>{
+      const t=i/64, u=Math.sin((1-t)*angle)/den, v=Math.sin(t*angle)/den;
+      return [a[0]*u+b[0]*v,a[1]*u+b[1]*v,a[2]*u+b[2]*v];
+    });
+  }
+  const routes=cities.map((city,i)=>route(cities[(i+4)%5].v,city.v));
+  let size=0, pixelRatio=1, radius=0, mid=0, raf=0, lastFrame=-Infinity;
+  const start=performance.now();
+  const tilt=12*DEG, ct=Math.cos(tilt), st=Math.sin(tilt);
+  const spinPeriod=72; // full spherical revolution, matching the previous globe's slow turn
+  const frameInterval=1000/30;
+  const bins=Array.from({length:12},()=>[]);
+  const RGB=[[118,59,176],[161,98,217]];
+  function syncCanvas(){
+    const width=Math.max(1,canvas.getBoundingClientRect().width);
+    const dpr=Math.min(2,window.devicePixelRatio||1);
+    if(width===size && dpr===pixelRatio) return;
+    size=width;pixelRatio=dpr;mid=size/2;radius=mid-2;
+    canvas.width=Math.round(size*dpr);
+    canvas.height=Math.round(size*dpr);
+    ctx.setTransform(canvas.width/size,0,0,canvas.height/size,0,0);
+  }
+  function color(a,b,t){
+    return a.map((x,i)=>Math.round(x+(b[i]-x)*t)).join(',');
+  }
+  function render(seconds,still=false){
+    syncCanvas();
+    const longitude=(25+seconds*360/spinPeriod)*DEG;
+    const c=Math.cos(longitude),s=Math.sin(longitude);
+    const project = v => {
+      const x=v[0]*c-v[2]*s;
+      const depth=v[0]*s+v[2]*c;
+      const y=v[1]*ct-depth*st;
+      const z=v[1]*st+depth*ct;
+      return [x,y,z];
+    };
+    const clearance = (x,y) => smooth((Math.hypot(x-mid,y-mid)-44)/16);
+    const light = (x,y,z)=>clamp(.5*(-x)+.55*y+.65*z);
+    ctx.clearRect(0,0,size,size);
+    ctx.save();
+    ctx.beginPath();ctx.arc(mid,mid,radius,0,TAU);ctx.clip();
+
+    // A soft light-to-shadow sphere. No texture or external graphics.
+    const shade=ctx.createRadialGradient(mid-radius*.4,mid-radius*.42,0,mid,mid,radius*1.16);
+    shade.addColorStop(0,'rgba(118,59,176,.105)');
+    shade.addColorStop(.52,'rgba(118,59,176,.055)');
+    shade.addColorStop(1,'rgba(11,9,16,.10)');
+    ctx.fillStyle=shade;ctx.fillRect(0,0,size,size);
+
+    // Orthographic projection foreshortens the dot pattern towards the limb.
+    // Nothing on the far hemisphere is drawn.
+    for(const bucket of bins) bucket.length=0;
+    for(const v of land){
+      const [x,y,z]=project(v);
+      if(z<=0) continue;
+      const px=mid+radius*x,py=mid-radius*y;
+      const alpha=clearance(px,py)*smooth(z/.16)*(.32+.68*light(x,y,z));
+      if(alpha<.045)continue;
+      const i=Math.min(11,Math.floor(alpha*12));
+      // Radius also contracts near the limb, enhancing perceived depth.
+      const r=(size/260)*(.48+.45*Math.sqrt(z));
+      bins[i].push(px,py,r);
+    }
+    for(let i=0;i<bins.length;i++){
+      const dots=bins[i]; if(!dots.length)continue;
+      const strength=(i+.5)/12;
+      ctx.fillStyle='rgba('+color(RGB[0],RGB[1],strength*.8)+','+(.19+.77*strength)+')';
+      ctx.beginPath();
+      for(let n=0;n<dots.length;n+=3){
+        const x=dots[n],y=dots[n+1],r=dots[n+2];
+        ctx.moveTo(x+r,y);ctx.arc(x,y,r,0,TAU);
+      }
+      ctx.fill();
+    }
+
+    // One journal-entry pulse every two seconds; the previous city connects to it.
+    // Geographic locations and routes rotate together in the identical projection.
+    const cycle=((seconds%10)+10)%10, active=Math.floor(cycle/2), age=cycle-active*2;
+    if(!still){
+      const draw=smooth(age/.7), fade=1-smooth((age-.92)/.9);
+      const way=routes[active], count=(way.length-1)*draw;
+      const a=way.slice(0,Math.floor(count)+1);
+      if(count<way.length-1){
+        const i=Math.floor(count), t=count-i;
+        a.push(way[i].map((v,k)=>v+(way[i+1][k]-v)*t));
+      }
+      ctx.lineWidth=.78;ctx.lineCap='round';ctx.lineJoin='round';
+      for(let i=1;i<a.length;i++){
+        const p=project(a[i-1]),q=project(a[i]);
+        // Remove back-facing segments and prevent any line crossing the logo.
+        if(p[2]<=0||q[2]<=0)continue;
+        const x1=mid+p[0]*radius,y1=mid-p[1]*radius;
+        const x2=mid+q[0]*radius,y2=mid-q[1]*radius;
+        const alpha=.7*fade*smooth(Math.min(p[2],q[2])/.18)*
+          Math.min(clearance(x1,y1),clearance(x2,y2),clearance((x1+x2)/2,(y1+y2)/2));
+        if(alpha<.008)continue;
+        ctx.strokeStyle='rgba(161,98,217,'+alpha+')';
+        ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke();
+      }
+    }
+    cities.forEach((city,i)=>{
+      const [x,y,z]=project(city.v);
+      if(z<=0)return;
+      const px=mid+x*radius, py=mid-y*radius;
+      const edge=smooth(z/.25), clear=clearance(px,py);
+      const pulse=still?.88:(i===active?.25+.75*smooth(age/.2)*(1-smooth((age-.75)/1.2)):.34);
+      const alpha=edge*clear*pulse;
+      if(alpha<.015)return;
+      const halo=ctx.createRadialGradient(px,py,0,px,py,5);
+      halo.addColorStop(0,'rgba(161,98,217,'+alpha*.52+')');
+      halo.addColorStop(1,'rgba(161,98,217,0)');
+      ctx.fillStyle=halo;ctx.beginPath();ctx.arc(px,py,5,0,TAU);ctx.fill();
+      ctx.fillStyle='rgba(161,98,217,'+alpha+')';
+      ctx.beginPath();ctx.arc(px,py,1.8+(.4*(i===active&&!still)),0,TAU);ctx.fill();
+    });
+
+    // Preserve a quiet, near-black center behind the original SVG, including the ripple.
+    const centerShade=ctx.createRadialGradient(mid,mid,26,mid,mid,68);
+    centerShade.addColorStop(0,'rgba(11,9,16,.97)');
+    centerShade.addColorStop(.4,'rgba(11,9,16,.83)');
+    centerShade.addColorStop(1,'rgba(11,9,16,0)');
+    ctx.fillStyle=centerShade;ctx.fillRect(0,0,size,size);
+    ctx.restore();
+
+    // Hairline rim light, brightest towards the upper-left lit side.
+    const rim=ctx.createLinearGradient(0,0,size,size);
+    rim.addColorStop(0,'rgba(161,98,217,.58)');
+    rim.addColorStop(.45,'rgba(161,98,217,.23)');
+    rim.addColorStop(1,'rgba(161,98,217,.08)');
+    ctx.strokeStyle=rim;ctx.lineWidth=.85;ctx.beginPath();
+    ctx.arc(mid,mid,radius,0,TAU);ctx.stroke();
+  }
+  function tick(now){
+    raf=0;
+    if(!loader.isConnected||loader.classList.contains('loaded')||document.hidden)return;
+    if(now-lastFrame>=frameInterval-1){
+      render((now-start)/1000);lastFrame=now;
+    }
+    if(!reduced.matches)raf=requestAnimationFrame(tick);
+  }
+  function restart(){
+    if(raf)cancelAnimationFrame(raf);raf=0;
+    if(!loader.isConnected||loader.classList.contains('loaded')||document.hidden)return;
+    if(reduced.matches)render(0,true);
+    else {render((performance.now()-start)/1000);raf=requestAnimationFrame(tick);}
+  }
+  function cleanup(){
+    if(raf)cancelAnimationFrame(raf);raf=0;
+    reduced.removeEventListener('change',restart);
+    window.removeEventListener('resize',restart);
+    document.removeEventListener('visibilitychange',restart);
+    observer.disconnect();
+  }
+  const observer=new MutationObserver(()=>{
+    if(!loader.isConnected||loader.classList.contains('loaded'))cleanup();
+  });
+  observer.observe(loader,{attributes:true,attributeFilter:['class']});
+  observer.observe(loader.parentNode,{childList:true});
+  reduced.addEventListener('change',restart);
+  window.addEventListener('resize',restart,{passive:true});
+  document.addEventListener('visibilitychange',restart);
+  restart();
+})();
+</script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

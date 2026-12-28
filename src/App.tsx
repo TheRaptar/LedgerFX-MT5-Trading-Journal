@@ -236,6 +236,16 @@ export default function App() {
     }
   }, [isUnlocked, data, emailAuthLink, authStatus?.multiUser, authStatus?.user?.emailVerificationRequired, loadBootstrap]);
 
+  // Release the first-load overlay only after the existing initial auth/data gate settles.
+  // The approved loader itself is rendered by index.html before React starts.
+  useEffect(() => {
+    if (!authStatus) return;
+    const needsBootstrap = isUnlocked && !authStatus.user?.emailVerificationRequired && (!emailAuthLink || !authStatus.multiUser);
+    if (!needsBootstrap || data || banner?.type === 'error') {
+      document.dispatchEvent(new Event('currencyfied:ready'));
+    }
+  }, [authStatus, isUnlocked, emailAuthLink, data, banner?.type]);
+
   // While a managed account is being verified or synced, check every 15 seconds so the status updates itself.
   const hasPendingManagedSync = Boolean(
     data?.accounts.some((a) => a.connectionType === 'managed' && (a.syncState === 'verifying' || a.syncState === 'syncing')),
